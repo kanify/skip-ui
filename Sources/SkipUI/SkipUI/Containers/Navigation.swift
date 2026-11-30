@@ -261,9 +261,15 @@ public struct NavigationStack : View, Renderable {
 
         let topBarPreferences = arguments.toolbarPreferences.navigationBar
         let bottomBarPreferences = arguments.toolbarPreferences.bottomBar
+        // Preferences arrive one composition late, so on an entry's first frame the bar visibility the content
+        // requests is unknown and is taken as automatic (a pushed entry shows a bar, a root entry reserves one).
+        // An expected visibility, supplied before the entry composes, stands in until the preference arrives:
+        // for a pushed entry it is carried by the push, for a root entry it comes from the environment.
+        let expectedTopBarVisibility: Visibility? = state.layoutHints?.expectedNavigationBarVisibility ?? (arguments.isRoot ? EnvironmentValues.shared._navigationStackExpectedBarVisibility : nil)
+        let topBarVisibility: Visibility = topBarPreferences?.visibility ?? expectedTopBarVisibility ?? Visibility.automatic
         let presentationTopPx = arguments.safeArea?.presentationBoundsPx.top ?? Float(0.0)
         let isInitialRootPreferencePass = remember { mutableStateOf(arguments.isRoot) }
-        let reservesInitialRootTopBar = isInitialRootPreferencePass.value && arguments.isRoot && !hasTitle && (topBarPreferences?.visibility ?? Visibility.automatic) == Visibility.automatic
+        let reservesInitialRootTopBar = isInitialRootPreferencePass.value && arguments.isRoot && !hasTitle && topBarVisibility == Visibility.automatic
         let effectiveTitleDisplayMode = navigator.value.titleDisplayMode(for: state, hasTitle: hasTitle || reservesInitialRootTopBar, preference: titleDisplayPreference)
         let isInlineTitleDisplayMode = useInlineTitleDisplayMode(for: effectiveTitleDisplayMode, safeArea: arguments.safeArea)
 
@@ -275,7 +281,7 @@ public struct NavigationStack : View, Renderable {
         let (titleMenu, topLeadingItems, topTrailingItems, bottomItems) = toolbarItems.Evaluate(context: context)
 
         let showTopBar: Bool
-        switch topBarPreferences?.visibility ?? Visibility.automatic {
+        switch topBarVisibility {
         case .hidden:
             showTopBar = false
         case .visible:
@@ -985,12 +991,13 @@ private func mergeNavigationDestinationsWithLayoutHints(_ destinations: Navigati
     ///
     /// - Parameter binding: Optional binding to toggle to `false` when the view is popped.
     /// - Returns: The navigation stack entry ID of the pushed view.
-    func navigateToView(_ view: any View, binding: Binding<Bool>? = nil) -> String? {
+    /// - Parameter layoutHints: Optional values the pushed entry uses before its own preferences arrive.
+    func navigateToView(_ view: any View, binding: Binding<Bool>? = nil, layoutHints: NavigationStackLayoutHints? = nil) -> String? {
         let targetValue = viewDestinationValue
         viewDestinationValue += 1
 
         let route = Self.route(for: viewDestinationIndex, valueString: String(describing: targetValue))
-        return navigate(route: route, destination: { _ in view }, layoutHints: nil, targetValue: targetValue, binding: binding)
+        return navigate(route: route, destination: { _ in view }, layoutHints: layoutHints, targetValue: targetValue, binding: binding)
     }
 
     /// Pop the back stack.
@@ -1335,12 +1342,13 @@ extension View {
         let destinationView = ComposeBuilder.from(destination)
         return ModifiedContent(content: self, modifier: SideEffectModifier { context in
             let id = rememberSaveable(stateSaver: context.stateSaver as! Saver<String?, Any>) { mutableStateOf<String?>(nil) }
+            let pushedLayoutHints = NavigationStackLayoutHints.pushed(expectedNavigationBarVisibility: EnvironmentValues.shared._navigationPushExpectedBarVisibility)
             guard let navigator = LocalNavigator.current else {
                 return ComposeResult.ok
             }
             if isPresented.wrappedValue {
                 if id.value == nil || !navigator.isViewPresented(id: id.value!) {
-                    id.value = navigator.navigateToView(destinationView, binding: isPresented)
+                    id.value = navigator.navigateToView(destinationView, binding: isPresented, layoutHints: pushedLayoutHints)
                 }
             } else {
                 if let idValue = id.value, navigator.isViewPresented(id: idValue, asTop: true) {
@@ -1365,6 +1373,7 @@ extension View {
         return ModifiedContent(content: self, modifier: SideEffectModifier { context in
             let id = rememberSaveable(stateSaver: context.stateSaver as! Saver<String?, Any>) { mutableStateOf<String?>(nil) }
             let isBeingDismissedByNavigator = remember { mutableStateOf(false) }
+            let pushedLayoutHints = NavigationStackLayoutHints.pushed(expectedNavigationBarVisibility: EnvironmentValues.shared._navigationPushExpectedBarVisibility)
             guard let navigator = LocalNavigator.current else {
                 return ComposeResult.ok
             }
@@ -1386,7 +1395,7 @@ extension View {
                         }
                     )
                     let destinationView = NavigationDestinationItemWrapper(item: item, isBeingDismissedByNavigator: isBeingDismissedByNavigator, navigationId: id, destination: destination)
-                    let newId = navigator.navigateToView(destinationView, binding: binding)
+                    let newId = navigator.navigateToView(destinationView, binding: binding, layoutHints: pushedLayoutHints)
                     id.value = newId
                 }
             } else {
@@ -1512,6 +1521,22 @@ extension View {
              affectsEvaluate: false
         )
     }
+    /// The navigation bar visibility this `NavigationStack`'s root view is expected to request with
+    /// `toolbar(_:for:)`. Apply it to the `NavigationStack` (or above it). Toolbar preferences reach the stack one
+    /// composition after its content, so without this a root that hides its bar draws its first frame below a
+    /// reserved bar and moves up on the next. The root's own preference wins as soon as it arrives.
+    public func navigationStackExpectedBarVisibility(_ visibility: Visibility?) -> View {
+        return environment(\._navigationStackExpectedBarVisibility, visibility, affectsEvaluate: false)
+    }
+
+    /// The navigation bar visibility the views pushed by `navigationDestination(isPresented:)` and
+    /// `navigationDestination(item:)` modifiers inside this view are expected to request. Without this a pushed
+    /// view that hides its bar draws a bar on its first frame. The pushed view's own preference wins as soon as it
+    /// arrives. Does not apply to the root, or to views pushed by value.
+    public func navigationDestinationExpectedBarVisibility(_ visibility: Visibility?) -> View {
+        return environment(\._navigationPushExpectedBarVisibility, visibility, affectsEvaluate: false)
+    }
+
     public func navigationDestinationLayoutHints(for data: Any.Type, expectedTitle: Text = NavigationTitlePreferenceKey.defaultValue, expectedTitleDisplayMode: ToolbarTitleDisplayMode? = nil) -> any View {
         let hints = NavigationStackLayoutHints(
             expectedTitle: expectedTitle,
@@ -1770,10 +1795,24 @@ struct NavigationDestinationLayoutHintsPreferenceKey: PreferenceKey {
 public struct NavigationStackLayoutHints {
     public let expectedTitle: Text
     public let expectedTitleDisplayMode: ToolbarTitleDisplayMode?
+    /// The navigation bar visibility the entry is expected to request with `toolbar(_:for:)`. Used until the
+    /// entry's own visibility preference arrives, so an entry that hides its bar draws no bar (and reserves no
+    /// space for one) on its first frame.
+    public let expectedNavigationBarVisibility: Visibility?
 
-    public init(expectedTitle: Text = NavigationTitlePreferenceKey.defaultValue, expectedTitleDisplayMode: ToolbarTitleDisplayMode? = nil) {
+    public init(expectedTitle: Text = NavigationTitlePreferenceKey.defaultValue, expectedTitleDisplayMode: ToolbarTitleDisplayMode? = nil, expectedNavigationBarVisibility: Visibility? = nil) {
         self.expectedTitle = expectedTitle
         self.expectedTitleDisplayMode = expectedTitleDisplayMode
+        self.expectedNavigationBarVisibility = expectedNavigationBarVisibility
+    }
+
+    /// Hints for a view pushed by `navigationDestination(isPresented:)` or `navigationDestination(item:)`, or nil
+    /// when nothing is expected.
+    static func pushed(expectedNavigationBarVisibility: Visibility?) -> NavigationStackLayoutHints? {
+        guard let expectedNavigationBarVisibility else {
+            return nil
+        }
+        return NavigationStackLayoutHints(expectedNavigationBarVisibility: expectedNavigationBarVisibility)
     }
 }
 #endif

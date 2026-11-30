@@ -871,6 +871,18 @@ extension EnvironmentValues {
         set { setBuiltinValue(key: "_navigationStackLayoutHints", value: newValue, defaultValue: { nil }) }
     }
 
+    /// The navigation bar visibility a `NavigationStack`'s root is expected to request. See `View.navigationStackExpectedBarVisibility(_:)`.
+    var _navigationStackExpectedBarVisibility: Visibility? {
+        get { builtinValue(key: "_navigationStackExpectedBarVisibility", defaultValue: { nil }) as! Visibility? }
+        set { setBuiltinValue(key: "_navigationStackExpectedBarVisibility", value: newValue, defaultValue: { nil }) }
+    }
+
+    /// The navigation bar visibility views pushed from here are expected to request. See `View.navigationDestinationExpectedBarVisibility(_:)`.
+    var _navigationPushExpectedBarVisibility: Visibility? {
+        get { builtinValue(key: "_navigationPushExpectedBarVisibility", defaultValue: { nil }) as! Visibility? }
+        set { setBuiltinValue(key: "_navigationPushExpectedBarVisibility", value: newValue, defaultValue: { nil }) }
+    }
+
     var _navigationStackTransitions: (@escaping (NavDisplayTransitionOptions) -> NavDisplayTransitionOptions)? {
         get { builtinValue(key: "_navigationStackTransitions", defaultValue: { nil }) as! (@escaping (NavDisplayTransitionOptions) -> NavDisplayTransitionOptions)? }
         set { setBuiltinValue(key: "_navigationStackTransitions", value: newValue, defaultValue: { nil }) }
