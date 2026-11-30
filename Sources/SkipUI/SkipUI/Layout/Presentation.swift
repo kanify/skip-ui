@@ -1373,6 +1373,9 @@ final class PresentationModifier: SideEffectModifier {
                 EnvironmentValues.shared.setValues {
                     $0.set_animation(nil)
                     $0.set_searchableState(nil)
+                    // A navigation bar expectation belongs to the stack it was given for, never to presented content.
+                    $0.set_navigationStackExpectedBarVisibility(nil)
+                    $0.set_navigationPushExpectedBarVisibility(nil)
                     return ComposeResult.ok
                 } in: {
                     presentation(context.content())

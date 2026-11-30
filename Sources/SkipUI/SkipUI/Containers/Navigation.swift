@@ -162,10 +162,19 @@ public struct NavigationStack : View, Renderable {
         // SKIP INSERT: val providedNavigator = LocalNavigator provides navigator.value
         CompositionLocalProvider(providedNavigator) {
             let safeArea = EnvironmentValues.shared._safeArea
+            // The bar visibility this stack's root is expected to request (`navigationStackExpectedBarVisibility`). Read
+            // once here and handed to the root entry alone; the environment value is cleared for everything inside the
+            // stack below, so nested stacks, pushed entries and presentations never inherit it.
+            let expectedRootBarVisibility = EnvironmentValues.shared._navigationStackExpectedBarVisibility
             // We have to ignore the safe area around the entire NavDisplay to prevent push/pop animation issues with the system bars.
             // When we layout, only extend into safe areas that are due to system bars, not into any app chrome
             var ignoresSafeAreaEdges: Edge.Set = [.top, .bottom]
             ignoresSafeAreaEdges.formIntersection(safeArea?.absoluteSystemBarEdges ?? [])
+            EnvironmentValues.shared.setValues {
+                $0.set_navigationStackExpectedBarVisibility(nil)
+                $0.set_navigationPushExpectedBarVisibility(nil)
+                return ComposeResult.ok
+            } in: {
             IgnoresSafeAreaLayout(expandInto: ignoresSafeAreaEdges, checkEdges: ignoresSafeAreaEdges, logTag: "NavigationStack") { _, _ in
                 ComposeContainer(modifier: context.modifier, fillWidth: true, fillHeight: true) { modifier in
                     let decoratorList = listOf(rememberSaveableStateHolderNavEntryDecorator<NavKey>())
@@ -182,7 +191,7 @@ public struct NavigationStack : View, Renderable {
                             let toolbarPreferencesCollector = PreferenceCollector<ToolbarPreferences>(key: ToolbarPreferenceKey.self, state: toolbarPreferences)
                             let toolbarContentPreferences = rememberSaveable(stateSaver: state.stateSaver as! Saver<Preference<ToolbarContentPreferences>, Any>) { mutableStateOf(Preference<ToolbarContentPreferences>(key: ToolbarContentPreferenceKey.self)) }
                             let toolbarContentPreferencesCollector = PreferenceCollector<ToolbarContentPreferences>(key: ToolbarContentPreferenceKey.self, state: toolbarContentPreferences)
-                            let arguments = NavigationEntryArguments(isRoot: true, state: state, safeArea: safeArea, ignoresSafeAreaEdges: ignoresSafeAreaEdges, title: title.value.reduced, toolbarPreferences: toolbarPreferences.value.reduced)
+                            let arguments = NavigationEntryArguments(isRoot: true, state: state, safeArea: safeArea, ignoresSafeAreaEdges: ignoresSafeAreaEdges, title: title.value.reduced, toolbarPreferences: toolbarPreferences.value.reduced, expectedBarVisibility: expectedRootBarVisibility)
                             PreferenceValues.shared.collectPreferences([titleCollector, toolbarPreferencesCollector, toolbarContentPreferencesCollector, destinationsCollector, destinationLayoutHintsCollector]) {
                                 RenderEntry(navigator: navigator, toolbarContent: toolbarContentPreferences, arguments: arguments, context: context) { context in
                                     root.Compose(context: context)
@@ -205,7 +214,7 @@ public struct NavigationStack : View, Renderable {
                                 $0.setdismiss(DismissAction(action: { navigator.value.navigateBack() }))
                                 return ComposeResult.ok
                             } in: {
-                                let arguments = NavigationEntryArguments(isRoot: false, state: state, safeArea: safeArea, ignoresSafeAreaEdges: ignoresSafeAreaEdges, title: title.value.reduced, toolbarPreferences: toolbarPreferences.value.reduced)
+                                let arguments = NavigationEntryArguments(isRoot: false, state: state, safeArea: safeArea, ignoresSafeAreaEdges: ignoresSafeAreaEdges, title: title.value.reduced, toolbarPreferences: toolbarPreferences.value.reduced, expectedBarVisibility: nil)
                                 PreferenceValues.shared.collectPreferences([titleCollector, toolbarPreferencesCollector, toolbarContentPreferencesCollector, destinationsCollector, destinationLayoutHintsCollector]) {
                                     RenderEntry(navigator: navigator, toolbarContent: toolbarContentPreferences, arguments: arguments, context: context) { context in
                                         let destinationArguments = NavigationDestinationArguments(targetValue: targetValue)
@@ -235,6 +244,7 @@ public struct NavigationStack : View, Renderable {
                     )
                 }
             }
+            }
         }
     }
 
@@ -263,9 +273,12 @@ public struct NavigationStack : View, Renderable {
         let bottomBarPreferences = arguments.toolbarPreferences.bottomBar
         // Preferences arrive one composition late, so on an entry's first frame the bar visibility the content
         // requests is unknown and is taken as automatic (a pushed entry shows a bar, a root entry reserves one).
-        // An expected visibility, supplied before the entry composes, stands in until the preference arrives:
-        // for a pushed entry it is carried by the push, for a root entry it comes from the environment.
-        let expectedTopBarVisibility: Visibility? = state.layoutHints?.expectedNavigationBarVisibility ?? (arguments.isRoot ? EnvironmentValues.shared._navigationStackExpectedBarVisibility : nil)
+        // An expected visibility, supplied before the entry composes, stands in on that FIRST pass only: for a
+        // pushed entry it is carried by the push, for a root entry the stack hands it over. From the second pass on
+        // only the entry's own preference decides, and no preference means automatic, so a wrong expectation costs
+        // one frame and never hides a bar for good.
+        let isInitialExpectedVisibilityPass = remember { mutableStateOf(true) }
+        let expectedTopBarVisibility: Visibility? = isInitialExpectedVisibilityPass.value ? (state.layoutHints?.expectedNavigationBarVisibility ?? arguments.expectedBarVisibility) : nil
         let topBarVisibility: Visibility = topBarPreferences?.visibility ?? expectedTopBarVisibility ?? Visibility.automatic
         let presentationTopPx = arguments.safeArea?.presentationBoundsPx.top ?? Float(0.0)
         let isInitialRootPreferencePass = remember { mutableStateOf(arguments.isRoot) }
@@ -322,6 +335,9 @@ public struct NavigationStack : View, Renderable {
         SideEffect {
             if isInitialRootPreferencePass.value {
                 isInitialRootPreferencePass.value = false
+            }
+            if isInitialExpectedVisibilityPass.value && expectedTopBarVisibility != nil {
+                isInitialExpectedVisibilityPass.value = false
             }
         }
         let showsTopBar = showTopBar || reservesInitialRootTopBar
@@ -854,6 +870,8 @@ public struct SkipNavigationStackPushKey : NavKey, Hashable {
     let ignoresSafeAreaEdges: Edge.Set
     let title: Text
     let toolbarPreferences: ToolbarPreferences
+    /// The root's expected bar visibility (`navigationStackExpectedBarVisibility`), nil for pushed entries.
+    let expectedBarVisibility: Visibility?
 }
 
 @Stable struct NavigationDestinationArguments: Equatable {
@@ -1522,17 +1540,20 @@ extension View {
         )
     }
     /// The navigation bar visibility this `NavigationStack`'s root view is expected to request with
-    /// `toolbar(_:for:)`. Apply it to the `NavigationStack` (or above it). Toolbar preferences reach the stack one
-    /// composition after its content, so without this a root that hides its bar draws its first frame below a
-    /// reserved bar and moves up on the next. The root's own preference wins as soon as it arrives.
+    /// `toolbar(_:for:)`. Apply it to the `NavigationStack` (or directly above it). Toolbar preferences reach the
+    /// stack one composition after its content, so without this a root that hides its bar draws its first frame
+    /// below a reserved bar and moves up on the next. Used on the root entry's first pass only; after that the
+    /// root's own preference decides (none means automatic). The stack reads it once and clears it for its content,
+    /// so nested stacks, pushed views and presentations do not inherit it.
     public func navigationStackExpectedBarVisibility(_ visibility: Visibility?) -> View {
         return environment(\._navigationStackExpectedBarVisibility, visibility, affectsEvaluate: false)
     }
 
     /// The navigation bar visibility the views pushed by `navigationDestination(isPresented:)` and
     /// `navigationDestination(item:)` modifiers inside this view are expected to request. Without this a pushed
-    /// view that hides its bar draws a bar on its first frame. The pushed view's own preference wins as soon as it
-    /// arrives. Does not apply to the root, or to views pushed by value.
+    /// view that hides its bar draws a bar on its first frame. Used on the pushed entry's first pass only; after
+    /// that the pushed view's own preference decides (none means automatic). Does not apply to the root, to views
+    /// pushed by value, or across a nested stack or a presentation, which clear it.
     public func navigationDestinationExpectedBarVisibility(_ visibility: Visibility?) -> View {
         return environment(\._navigationPushExpectedBarVisibility, visibility, affectsEvaluate: false)
     }
@@ -1795,9 +1816,9 @@ struct NavigationDestinationLayoutHintsPreferenceKey: PreferenceKey {
 public struct NavigationStackLayoutHints {
     public let expectedTitle: Text
     public let expectedTitleDisplayMode: ToolbarTitleDisplayMode?
-    /// The navigation bar visibility the entry is expected to request with `toolbar(_:for:)`. Used until the
-    /// entry's own visibility preference arrives, so an entry that hides its bar draws no bar (and reserves no
-    /// space for one) on its first frame.
+    /// The navigation bar visibility the entry is expected to request with `toolbar(_:for:)`. Used on the entry's
+    /// first pass only, so an entry that hides its bar draws no bar (and reserves no space for one) on its first
+    /// frame; from then on the entry's own preference decides, and none means automatic.
     public let expectedNavigationBarVisibility: Visibility?
 
     public init(expectedTitle: Text = NavigationTitlePreferenceKey.defaultValue, expectedTitleDisplayMode: ToolbarTitleDisplayMode? = nil, expectedNavigationBarVisibility: Visibility? = nil) {
