@@ -15,8 +15,11 @@ import androidx.compose.ui.node.ModifierNodeElement
 import androidx.compose.ui.node.PointerInputModifierNode
 import androidx.compose.ui.node.currentValueOf
 import androidx.compose.ui.platform.InspectorInfo
+import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.platform.LocalViewConfiguration
 import androidx.compose.ui.unit.IntSize
+import androidx.core.view.ViewCompat
+import androidx.core.view.WindowInsetsCompat
 import kotlin.math.abs
 
 /// Whether a finger is dragging a scroll container that dismisses the keyboard on scroll.
@@ -28,6 +31,11 @@ import kotlin.math.abs
 /// this tracker the keyboard-dismissing connection treated those as the user dragging the page
 /// and hid the keyboard it had just shown. The connection now dismisses only while
 /// `isDragging` is true.
+///
+/// Only a gesture that began with the keyboard already visible can report a drag: the node reads
+/// the keyboard's visibility once, when the gesture's first pointer goes down. A gesture that began
+/// with the keyboard down (a long press that focuses a field before it lifts, then wobbles or
+/// drags a selection) never dismisses the keyboard it opened.
 ///
 /// `isDragging` is true in two cases:
 /// - A touch or stylus pointer is down on the scrolling node and, since the last pointer went
@@ -140,6 +148,11 @@ private class KeyboardDismissDragTrackingNode(var tracker: KeyboardDismissDragTr
     /// A descendant consumed a move of a pressed pointer during this gesture: the scrollable (or
     /// another draggable) took the drag.
     private var sawConsumedMove = false
+    /// The keyboard was visible when this gesture's first pointer went down. Read once per gesture
+    /// and kept until every pointer is up, also across a second pointer going down.
+    private var keyboardVisibleAtGestureStart = false
+    /// This node set the shared tracker's `pointerDragging` during this gesture.
+    private var setPointerDragging = false
 
     override fun onPointerEvent(pointerEvent: PointerEvent, pass: PointerEventPass, bounds: IntSize) {
         val changes = pointerEvent.changes
@@ -150,6 +163,9 @@ private class KeyboardDismissDragTrackingNode(var tracker: KeyboardDismissDragTr
                 // A pointer went down. Start measuring again from where every pressed pointer is
                 // now, so a finger left resting after a drag does not count as dragging while
                 // another finger taps a field.
+                if (changes.none { it.previousPressed }) {
+                    keyboardVisibleAtGestureStart = isKeyboardVisible()
+                }
                 startPositions.clear()
                 for (change in changes) {
                     if (change.pressed) {
@@ -157,10 +173,11 @@ private class KeyboardDismissDragTrackingNode(var tracker: KeyboardDismissDragTr
                     }
                 }
                 sawConsumedMove = false
+                setPointerDragging = false
                 tracker.reset()
                 return
             }
-            if (!tracker.pointerDragging) {
+            if (keyboardVisibleAtGestureStart && !tracker.pointerDragging) {
                 val threshold = currentValueOf(LocalViewConfiguration).touchSlop / 2f
                 for (change in changes) {
                     if (!change.pressed || change.type == PointerType.Mouse) {
@@ -171,6 +188,7 @@ private class KeyboardDismissDragTrackingNode(var tracker: KeyboardDismissDragTr
                         startPositions[change.id] = change.position
                     } else if (abs(change.position.x - start.x) >= threshold || abs(change.position.y - start.y) >= threshold) {
                         tracker.pointerDragging = true
+                        setPointerDragging = true
                         break
                     }
                 }
@@ -199,17 +217,30 @@ private class KeyboardDismissDragTrackingNode(var tracker: KeyboardDismissDragTr
     override fun onCancelPointerInput() {
         // The scrollable is cancelled with us and still stops its drag (and runs its queued
         // deltas), so a cancelled scroll drag waits for its scroll to end like a lift does.
+        // Otherwise clear only what this node set: another node sharing the tracker may have
+        // opened the after-lift window, and a later cancel here must not wipe it.
         val wasScrollDrag = tracker.pointerDragging && sawConsumedMove
-        resetGesture()
-        tracker.reset()
+        clearOwnPointerState()
         if (wasScrollDrag) {
             tracker.awaitScrollEnd()
         }
     }
 
     override fun onDetach() {
+        clearOwnPointerState()
+    }
+
+    private fun clearOwnPointerState() {
+        if (setPointerDragging) {
+            tracker.pointerDragging = false
+        }
         resetGesture()
-        tracker.reset()
+    }
+
+    /// Whether the keyboard is showing (or opening) in this node's window. Read once per gesture.
+    private fun isKeyboardVisible(): Boolean {
+        val insets = ViewCompat.getRootWindowInsets(currentValueOf(LocalView)) ?: return false
+        return insets.isVisible(WindowInsetsCompat.Type.ime())
     }
 
     // Not shared with siblings: this node sits on the scrolling node, whose scrollable already
@@ -221,5 +252,7 @@ private class KeyboardDismissDragTrackingNode(var tracker: KeyboardDismissDragTr
     fun resetGesture() {
         startPositions.clear()
         sawConsumedMove = false
+        keyboardVisibleAtGestureStart = false
+        setPointerDragging = false
     }
 }
