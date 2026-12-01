@@ -12,19 +12,34 @@ import androidx.compose.ui.unit.Density
 
 /// Use to dismiss the keyboard on scroll.
 ///
-/// - Seealso: `Modifier.scrollDismissesKeyboardMode(_:)`
+/// Only a scroll that a finger is dragging dismisses the keyboard. Compose also dispatches
+/// programmatic scrolls with `NestedScrollSource.Drag` (now `UserInput`): bringing a newly
+/// focused text field into view when the keyboard opens, and keeping the focused field visible
+/// when the keyboard insets shrink the viewport. Treating those as a drag hid the keyboard right
+/// after it appeared whenever the field sat below the keyboard's top edge. `dragTracker` watches
+/// the container's pointers and says whether a finger is actually dragging.
+///
+/// A fling after the finger lifts arrives as `NestedScrollSource.SideEffect` and never dismissed
+/// the keyboard; that is unchanged.
+///
+/// - Seealso: `Modifier.scrollDismissesKeyboardMode(_:)`, `KeyboardDismissDragTracker`
 struct KeyboardDismissingNestedScrollConnection: NestedScrollConnection {
     let keyboardController: State<SoftwareKeyboardController?>
     let focusManager: State<FocusManager?>
     let imeInsets: WindowInsets
     let density: Density
+    let dragTracker: KeyboardDismissDragTracker
 
     override func onPreScroll(available: Offset, source: NestedScrollSource) -> Offset {
         if source == NestedScrollSource.Drag {
             let keyboardIsVisible = imeInsets.getBottom(density) > 0
             if keyboardIsVisible {
-                keyboardController.value?.hide()
-                focusManager.value?.clearFocus()
+                if dragTracker.isDragging {
+                    keyboardController.value?.hide()
+                    focusManager.value?.clearFocus()
+                } else {
+                    dragTracker.noteIgnoredScroll()
+                }
             }
         }
         return Offset.Zero

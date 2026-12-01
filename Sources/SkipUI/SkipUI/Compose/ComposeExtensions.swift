@@ -185,10 +185,11 @@ extension Modifier {
         let focusManager = rememberUpdatedState(LocalFocusManager.current)
         let imeInsets = WindowInsets.ime
         let density = LocalDensity.current
+        let dragTracker = remember { KeyboardDismissDragTracker() }
         let nestedScrollConnection = remember {
-            KeyboardDismissingNestedScrollConnection(keyboardController: keyboardController, focusManager: focusManager, imeInsets: imeInsets, density: density)
+            KeyboardDismissingNestedScrollConnection(keyboardController: keyboardController, focusManager: focusManager, imeInsets: imeInsets, density: density, dragTracker: dragTracker)
         }
-        return self.nestedScroll(nestedScrollConnection)
+        return self.keyboardDismissDragTracking(dragTracker).nestedScroll(nestedScrollConnection)
     }
 }
 
