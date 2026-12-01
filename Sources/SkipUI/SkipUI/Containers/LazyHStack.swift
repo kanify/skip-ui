@@ -55,6 +55,8 @@ public struct LazyHStack : View, Renderable {
         let rowAlignment = alignment.asComposeAlignment()
         let rowArrangement = Arrangement.spacedBy((spacing ?? 8.0).dp, alignment: androidx.compose.ui.Alignment.CenterHorizontally)
         let isScrollEnabled = EnvironmentValues.shared._scrollViewAxes.contains(.horizontal)
+        // The enclosing ScrollView's keyboard drag tracker, on this scrolling node because the ScrollView does not scroll itself
+        let keyboardDragTracker = isScrollEnabled ? LocalKeyboardDismissDragTracker.current : nil
         let scrollAxes: Axis.Set = isScrollEnabled ? Axis.Set.horizontal : []
         let scrollTargetBehavior = EnvironmentValues.shared._scrollTargetBehavior
 
@@ -111,7 +113,7 @@ public struct LazyHStack : View, Renderable {
                     $0.set_horizontalStackVerticalAlignmentKey(alignment.key)
                     return ComposeResult.ok
                 } in: {
-                LazyRow(state: listState, modifier: modifier, horizontalArrangement: rowArrangement, verticalAlignment: rowAlignment, contentPadding: contentPadding, userScrollEnabled: isScrollEnabled, flingBehavior: flingBehavior) {
+                LazyRow(state: listState, modifier: modifier.keyboardDismissDragTracking(keyboardDragTracker), horizontalArrangement: rowArrangement, verticalAlignment: rowAlignment, contentPadding: contentPadding, userScrollEnabled: isScrollEnabled, flingBehavior: flingBehavior) {
                     itemCollector.value.initialize(
                         startItemIndex: 0,
                         item: { renderable, _ in

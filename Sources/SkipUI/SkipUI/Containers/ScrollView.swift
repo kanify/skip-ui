@@ -16,6 +16,7 @@ import androidx.compose.material.pullrefresh.PullRefreshState
 import androidx.compose.material.pullrefresh.pullRefresh
 import androidx.compose.material.pullrefresh.rememberPullRefreshState
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
@@ -60,7 +61,14 @@ public struct ScrollView : View, Renderable {
         let isScrollDisabled = EnvironmentValues.shared._scrollDisabled
         let wantsVerticalScroll = axes.contains(.vertical) && !builtinScrollAxisSet.value.reduced.contains(Axis.Set.vertical)
         let wantsHorizontalScroll = axes.contains(.horizontal) && !builtinScrollAxisSet.value.reduced.contains(Axis.Set.horizontal)
+        let scrollDismissesKeyboardMode = EnvironmentValues.shared.scrollDismissesKeyboardMode
+        let keyboardDragTracker = rememberKeyboardDismissDragTracker(scrollDismissesKeyboardMode)
         var scrollModifier: Modifier = Modifier
+        if wantsVerticalScroll || wantsHorizontalScroll {
+            // First in the scrolling node's chain: it sees each move before the scrollable, and its
+            // hit area is exactly the scrollable's, so no touch outside the scrolling content is taken
+            scrollModifier = scrollModifier.keyboardDismissDragTracking(keyboardDragTracker)
+        }
         var effectiveScrollAxes: Axis.Set = []
         if wantsVerticalScroll {
             scrollModifier = scrollModifier.verticalScroll(scrollState, enabled: !isScrollDisabled)
@@ -110,7 +118,7 @@ public struct ScrollView : View, Renderable {
                 } else {
                     refreshState = nil
                 }
-                containerModifier = containerModifier.scrollDismissesKeyboardMode(EnvironmentValues.shared.scrollDismissesKeyboardMode)
+                containerModifier = containerModifier.scrollDismissesKeyboardMode(scrollDismissesKeyboardMode, dragTracker: keyboardDragTracker)
 
                 Box(modifier: containerModifier) {
                     // Apply content margins as padding to the scrolling content only when this ScrollView is managing scroll
@@ -130,12 +138,16 @@ public struct ScrollView : View, Renderable {
                                 SearchField(state: searchableState, context: context.content(modifier: Modifier.padding(horizontal: 16.dp, vertical: 8.dp)))
                             }
                         }
-                        EnvironmentValues.shared.setValues {
-                            $0.set_scrollViewAxes(axes)
-                            return ComposeResult.ok
-                        } in: {
-                            PreferenceValues.shared.collectPreferences([builtinScrollAxisSetCollector]) {
-                                content.Compose(context: contentContext)
+                        // A lazy stack or grid that scrolls in place of this ScrollView installs the tracker on its own node
+                        // SKIP INSERT: val providedKeyboardDragTracker = LocalKeyboardDismissDragTracker provides keyboardDragTracker
+                        CompositionLocalProvider(providedKeyboardDragTracker) {
+                            EnvironmentValues.shared.setValues {
+                                $0.set_scrollViewAxes(axes)
+                                return ComposeResult.ok
+                            } in: {
+                                PreferenceValues.shared.collectPreferences([builtinScrollAxisSetCollector]) {
+                                    content.Compose(context: contentContext)
+                                }
                             }
                         }
                     }

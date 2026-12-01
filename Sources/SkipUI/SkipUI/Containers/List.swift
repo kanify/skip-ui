@@ -175,13 +175,15 @@ public final class List : View, Renderable {
                     refreshState = nil
                     containerModifier = modifier
                 }
-                containerModifier = containerModifier.scrollDismissesKeyboardMode(EnvironmentValues.shared.scrollDismissesKeyboardMode)
+                let scrollDismissesKeyboardMode = EnvironmentValues.shared.scrollDismissesKeyboardMode
+                let keyboardDragTracker = rememberKeyboardDismissDragTracker(scrollDismissesKeyboardMode)
+                containerModifier = containerModifier.scrollDismissesKeyboardMode(scrollDismissesKeyboardMode, dragTracker: keyboardDragTracker)
                 
                 Box(modifier: containerModifier) {
                     let density = LocalDensity.current
                     let headerSafeAreaHeight = with(density) { safeAreaExpansion.top.toDp() }
                     let footerSafeAreaHeight = with(density) { safeAreaExpansion.bottom.toDp() }
-                    RenderList(context: itemContext, styling: styling, arguments: ListArguments(headerSafeAreaHeight: headerSafeAreaHeight, footerSafeAreaHeight: footerSafeAreaHeight, safeAreaEdges: safeAreaEdges))
+                    RenderList(context: itemContext, styling: styling, arguments: ListArguments(headerSafeAreaHeight: headerSafeAreaHeight, footerSafeAreaHeight: footerSafeAreaHeight, safeAreaEdges: safeAreaEdges), keyboardDragTracker: keyboardDragTracker)
                     if let refreshState {
                         PullRefreshIndicator(refreshing.value, refreshState, Modifier.align(androidx.compose.ui.Alignment.TopCenter))
                     }
@@ -190,7 +192,7 @@ public final class List : View, Renderable {
         }
     }
 
-    @Composable private func RenderList(context: ComposeContext, styling: ListStyling, arguments: ListArguments) {
+    @Composable private func RenderList(context: ComposeContext, styling: ListStyling, arguments: ListArguments, keyboardDragTracker: KeyboardDismissDragTracker?) {
         let renderables: kotlin.collections.List<Renderable>
         if let forEach {
             renderables = forEach.EvaluateLazyItems(level: 0, context: context)
@@ -225,6 +227,9 @@ public final class List : View, Renderable {
             itemCollector.value.canMove(from: dragging.index, to: candidate.index)
         })
         modifier = modifier.reorderable(reorderableState)
+        // On the list's own node, after the padding and beside the reorderable pointer input and
+        // before the LazyColumn's scrollable: the same hit area, and it sees each move first
+        modifier = modifier.keyboardDismissDragTracking(keyboardDragTracker)
 
         // Integrate with our scroll-to-top and ScrollViewReader
         let coroutineScope = rememberCoroutineScope()
