@@ -67,8 +67,6 @@ public struct LazyVGrid: View, Renderable {
         let horizontalArrangement = Arrangement.spacedBy((horizontalSpacing ?? 8.0).dp, alignment: alignment.asComposeAlignment())
         let verticalArrangement = Arrangement.spacedBy((spacing ?? 8.0).dp)
         let isScrollEnabled = EnvironmentValues.shared._scrollViewAxes.contains(.vertical)
-        // The enclosing ScrollView's keyboard drag tracker, on this scrolling node because the ScrollView does not scroll itself
-        let keyboardDragTracker = isScrollEnabled ? LocalKeyboardDismissDragTracker.current : nil
         let scrollAxes: Axis.Set = isScrollEnabled ? Axis.Set.vertical : []
         let scrollTargetBehavior = EnvironmentValues.shared._scrollTargetBehavior
 
@@ -79,6 +77,10 @@ public struct LazyVGrid: View, Renderable {
         let itemCollector = remember { mutableStateOf(LazyItemCollector()) }
         ComposeContainer(axis: .vertical, scrollAxes: scrollAxes, modifier: context.modifier, fillWidth: true) { modifier in
             let gridState = rememberLazyGridState(initialFirstVisibleItemIndex = isSearchable ? 1 : 0)
+            if isScrollEnabled {
+                // Scrolling in place of its ScrollView (or on its own), so this view dismisses the keyboard on a drag
+                DismissKeyboardOnScrollDrag(gridState.interactionSource, EnvironmentValues.shared.scrollDismissesKeyboardMode.dismissesKeyboardOnScrollDrag)
+            }
             let flingBehavior = scrollTargetBehavior is ViewAlignedScrollTargetBehavior ? rememberSnapFlingBehavior(gridState, SnapPosition.Start) : ScrollableDefaults.flingBehavior()
             let coroutineScope = rememberCoroutineScope()
             if scrollAxes.contains(Axis.Set.vertical) {
@@ -133,7 +135,7 @@ public struct LazyVGrid: View, Renderable {
                         $0.set_contentPadding(EdgeInsets())
                         return ComposeResult.ok
                     } in: {
-                    LazyVerticalGrid(state: gridState, modifier: Modifier.fillMaxWidth().keyboardDismissDragTracking(keyboardDragTracker), columns: gridCells, horizontalArrangement: horizontalArrangement, verticalArrangement: verticalArrangement, contentPadding: contentPadding, userScrollEnabled: isScrollEnabled, flingBehavior: flingBehavior) {
+                    LazyVerticalGrid(state: gridState, modifier: Modifier.fillMaxWidth(), columns: gridCells, horizontalArrangement: horizontalArrangement, verticalArrangement: verticalArrangement, contentPadding: contentPadding, userScrollEnabled: isScrollEnabled, flingBehavior: flingBehavior) {
                         itemCollector.value.initialize(
                             startItemIndex: isSearchable ? 1 : 0,
                             item: { renderable, _ in

@@ -16,7 +16,6 @@ import androidx.compose.material.pullrefresh.PullRefreshState
 import androidx.compose.material.pullrefresh.pullRefresh
 import androidx.compose.material.pullrefresh.rememberPullRefreshState
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
@@ -57,18 +56,12 @@ public struct ScrollView : View, Renderable {
         let builtinScrollAxisSetCollector = PreferenceCollector<Axis.Set>(key: BuiltinScrollAxisSetPreferenceKey.self, state: builtinScrollAxisSet)
 
         let scrollState = rememberScrollState()
+        let scrollDismissesKeyboard = EnvironmentValues.shared.scrollDismissesKeyboardMode.dismissesKeyboardOnScrollDrag
         let coroutineScope = rememberCoroutineScope()
         let isScrollDisabled = EnvironmentValues.shared._scrollDisabled
         let wantsVerticalScroll = axes.contains(.vertical) && !builtinScrollAxisSet.value.reduced.contains(Axis.Set.vertical)
         let wantsHorizontalScroll = axes.contains(.horizontal) && !builtinScrollAxisSet.value.reduced.contains(Axis.Set.horizontal)
-        let scrollDismissesKeyboardMode = EnvironmentValues.shared.scrollDismissesKeyboardMode
-        let keyboardDragTracker = rememberKeyboardDismissDragTracker(scrollDismissesKeyboardMode)
         var scrollModifier: Modifier = Modifier
-        if wantsVerticalScroll || wantsHorizontalScroll {
-            // First in the scrolling node's chain: it sees each move before the scrollable, and its
-            // hit area is exactly the scrollable's, so no touch outside the scrolling content is taken
-            scrollModifier = scrollModifier.keyboardDismissDragTracking(keyboardDragTracker)
-        }
         var effectiveScrollAxes: Axis.Set = []
         if wantsVerticalScroll {
             scrollModifier = scrollModifier.verticalScroll(scrollState, enabled: !isScrollDisabled)
@@ -81,6 +74,10 @@ public struct ScrollView : View, Renderable {
                     }
                 })
             }
+        }
+        if wantsVerticalScroll || wantsHorizontalScroll {
+            // One scroll state serves both axes. A lazy child that scrolls in place of this view collects its own
+            DismissKeyboardOnScrollDrag(scrollState.interactionSource, scrollDismissesKeyboard)
         }
         if wantsHorizontalScroll {
             scrollModifier = scrollModifier.horizontalScroll(scrollState, enabled: !isScrollDisabled)
@@ -118,7 +115,6 @@ public struct ScrollView : View, Renderable {
                 } else {
                     refreshState = nil
                 }
-                containerModifier = containerModifier.scrollDismissesKeyboardMode(scrollDismissesKeyboardMode, dragTracker: keyboardDragTracker)
 
                 Box(modifier: containerModifier) {
                     // Apply content margins as padding to the scrolling content only when this ScrollView is managing scroll
@@ -138,16 +134,12 @@ public struct ScrollView : View, Renderable {
                                 SearchField(state: searchableState, context: context.content(modifier: Modifier.padding(horizontal: 16.dp, vertical: 8.dp)))
                             }
                         }
-                        // A lazy stack or grid that scrolls in place of this ScrollView installs the tracker on its own node
-                        // SKIP INSERT: val providedKeyboardDragTracker = LocalKeyboardDismissDragTracker provides keyboardDragTracker
-                        CompositionLocalProvider(providedKeyboardDragTracker) {
-                            EnvironmentValues.shared.setValues {
-                                $0.set_scrollViewAxes(axes)
-                                return ComposeResult.ok
-                            } in: {
-                                PreferenceValues.shared.collectPreferences([builtinScrollAxisSetCollector]) {
-                                    content.Compose(context: contentContext)
-                                }
+                        EnvironmentValues.shared.setValues {
+                            $0.set_scrollViewAxes(axes)
+                            return ComposeResult.ok
+                        } in: {
+                            PreferenceValues.shared.collectPreferences([builtinScrollAxisSetCollector]) {
+                                content.Compose(context: contentContext)
                             }
                         }
                     }

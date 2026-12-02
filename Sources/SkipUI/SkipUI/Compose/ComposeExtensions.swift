@@ -176,25 +176,6 @@ extension Modifier {
             }
         }
     }
-
-    /// Install the keyboard-dismissing nested scroll connection for `mode` on a scroll container.
-    ///
-    /// `dragTracker` must also be installed with `keyboardDismissDragTracking(_:)` on the scrolling
-    /// node inside the container, before its scrollable, so the connection can tell a finger drag
-    /// from a programmatic scroll. Get it from `rememberKeyboardDismissDragTracker(_:)`.
-    @Composable func scrollDismissesKeyboardMode(_ mode: ScrollDismissesKeyboardMode, dragTracker: KeyboardDismissDragTracker?) -> Modifier {
-        guard let dragTracker = dragTracker, mode == .immediately || mode == .interactively else {
-            return self
-        }
-        let keyboardController = rememberUpdatedState(LocalSoftwareKeyboardController.current)
-        let focusManager = rememberUpdatedState(LocalFocusManager.current)
-        let imeInsets = WindowInsets.ime
-        let density = LocalDensity.current
-        let nestedScrollConnection = remember(dragTracker) {
-            KeyboardDismissingNestedScrollConnection(keyboardController: keyboardController, focusManager: focusManager, imeInsets: imeInsets, density: density, dragTracker: dragTracker)
-        }
-        return self.nestedScroll(nestedScrollConnection)
-    }
 }
 
 /// Supplies how far, in px, the presentation that contains a view is currently placed below its settled

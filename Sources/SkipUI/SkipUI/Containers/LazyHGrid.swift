@@ -63,8 +63,6 @@ public struct LazyHGrid: View, Renderable {
         let verticalArrangement = Arrangement.spacedBy((verticalSpacing ?? 8.0).dp, alignment: alignment.asComposeAlignment())
         let horizontalArrangement = Arrangement.spacedBy((spacing ?? 8.0).dp)
         let isScrollEnabled = EnvironmentValues.shared._scrollViewAxes.contains(.horizontal)
-        // The enclosing ScrollView's keyboard drag tracker, on this scrolling node because the ScrollView does not scroll itself
-        let keyboardDragTracker = isScrollEnabled ? LocalKeyboardDismissDragTracker.current : nil
         let scrollAxes: Axis.Set = isScrollEnabled ? Axis.Set.horizontal : []
         let scrollTargetBehavior = EnvironmentValues.shared._scrollTargetBehavior
 
@@ -73,6 +71,10 @@ public struct LazyHGrid: View, Renderable {
         ComposeContainer(axis: .horizontal, scrollAxes: scrollAxes, modifier: context.modifier, fillWidth: true) { modifier in
             // Integrate with our scroll-to-top and ScrollViewReader
             let gridState = rememberLazyGridState()
+            if isScrollEnabled {
+                // Scrolling in place of its ScrollView (or on its own), so this view dismisses the keyboard on a drag
+                DismissKeyboardOnScrollDrag(gridState.interactionSource, EnvironmentValues.shared.scrollDismissesKeyboardMode.dismissesKeyboardOnScrollDrag)
+            }
             let flingBehavior = scrollTargetBehavior is ViewAlignedScrollTargetBehavior ? rememberSnapFlingBehavior(gridState, SnapPosition.Start) : ScrollableDefaults.flingBehavior()
             let coroutineScope = rememberCoroutineScope()
             let scrollToID = ScrollToIDAction(key: gridState) { id in
@@ -116,7 +118,7 @@ public struct LazyHGrid: View, Renderable {
                     $0.set_contentPadding(EdgeInsets())
                     return ComposeResult.ok
                 } in: {
-                LazyHorizontalGrid(state: gridState, modifier: modifier.keyboardDismissDragTracking(keyboardDragTracker), rows: gridCells, horizontalArrangement: horizontalArrangement, verticalArrangement: verticalArrangement, contentPadding: contentPadding, userScrollEnabled: isScrollEnabled, flingBehavior: flingBehavior) {
+                LazyHorizontalGrid(state: gridState, modifier: modifier, rows: gridCells, horizontalArrangement: horizontalArrangement, verticalArrangement: verticalArrangement, contentPadding: contentPadding, userScrollEnabled: isScrollEnabled, flingBehavior: flingBehavior) {
                     itemCollector.value.initialize(
                         startItemIndex: 0,
                         item: { renderable, _ in
