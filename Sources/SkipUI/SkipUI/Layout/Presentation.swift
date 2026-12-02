@@ -1367,9 +1367,9 @@ final class PresentationModifier: SideEffectModifier {
         self.providesNavigation = providesNavigation
         self.presentation = presentation
         self.action = { context in
-            // Clear environment state that should not transfer to presentations
+            // Clear environment state that should not transfer to presentations, including a scroll view's
+            // keyboard drag tracker, which belongs to that scroll view and never to presented content
             // SKIP INSERT: val providedNavigator = LocalNavigator provides if (providesNavigation) LocalNavigator.current else null
-            // A scroll view's keyboard drag tracker belongs to that scroll view, never to presented content.
             // SKIP INSERT: val providedNoKeyboardDragTracker = LocalKeyboardDismissDragTracker provides null
             CompositionLocalProvider(providedNavigator, providedNoKeyboardDragTracker) {
                 EnvironmentValues.shared.setValues {
