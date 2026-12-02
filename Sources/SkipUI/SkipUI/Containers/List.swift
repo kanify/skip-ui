@@ -224,7 +224,8 @@ public final class List : View, Renderable {
             itemCollector.value.canMove(from: dragging.index, to: candidate.index)
         })
         modifier = modifier.reorderable(reorderableState)
-        DismissKeyboardOnScrollDrag(reorderableState.listState.interactionSource, EnvironmentValues.shared.scrollDismissesKeyboardMode.dismissesKeyboardOnScrollDrag)
+        // On the list's own node before the LazyColumn's scrollable, so its connection receives this list's pre-scroll
+        modifier = modifier.dismissKeyboardOnScrollDrag(reorderableState.listState.interactionSource, EnvironmentValues.shared.scrollDismissesKeyboardMode.dismissesKeyboardOnScrollDrag)
 
         // Integrate with our scroll-to-top and ScrollViewReader
         let coroutineScope = rememberCoroutineScope()

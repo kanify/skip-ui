@@ -70,10 +70,9 @@ public struct LazyVStack : View, Renderable {
         let itemCollector = remember { mutableStateOf(LazyItemCollector()) }
         ComposeContainer(axis: .vertical, scrollAxes: scrollAxes, modifier: context.modifier, fillWidth: true) { modifier in
             let listState = rememberLazyListState(initialFirstVisibleItemIndex = isSearchable ? 1 : 0)
-            if isScrollEnabled {
-                // Scrolling in place of its ScrollView (or on its own), so this view dismisses the keyboard on a drag
-                DismissKeyboardOnScrollDrag(listState.interactionSource, EnvironmentValues.shared.scrollDismissesKeyboardMode.dismissesKeyboardOnScrollDrag)
-            }
+            // When scrolling in place of its ScrollView (or on its own), this view dismisses the keyboard on a drag.
+            // Applied on its own lazy node before the scrollable, so the connection receives this view's pre-scroll
+            let keyboardDismissModifier = Modifier.dismissKeyboardOnScrollDrag(listState.interactionSource, isScrollEnabled && EnvironmentValues.shared.scrollDismissesKeyboardMode.dismissesKeyboardOnScrollDrag)
             let flingBehavior = scrollTargetBehavior is ViewAlignedScrollTargetBehavior ? rememberSnapFlingBehavior(listState, SnapPosition.Start) : ScrollableDefaults.flingBehavior()
             let coroutineScope = rememberCoroutineScope()
             if scrollAxes.contains(Axis.Set.vertical) {
@@ -128,7 +127,7 @@ public struct LazyVStack : View, Renderable {
                         $0.set_contentPadding(EdgeInsets())
                         return ComposeResult.ok
                     } in: {
-                    LazyColumn(state: listState, modifier: Modifier.fillMaxWidth(), verticalArrangement: columnArrangement, horizontalAlignment: columnAlignment, contentPadding: contentPadding, userScrollEnabled: isScrollEnabled, flingBehavior: flingBehavior) {
+                    LazyColumn(state: listState, modifier: Modifier.fillMaxWidth().then(keyboardDismissModifier), verticalArrangement: columnArrangement, horizontalAlignment: columnAlignment, contentPadding: contentPadding, userScrollEnabled: isScrollEnabled, flingBehavior: flingBehavior) {
                         itemCollector.value.initialize(
                             startItemIndex: isSearchable ? 1 : 0,
                             item: { renderable, _ in

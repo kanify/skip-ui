@@ -67,10 +67,9 @@ public struct LazyHStack : View, Renderable {
         ComposeContainer(axis: .horizontal, scrollAxes: scrollAxes, modifier: context.modifier, fillHeight: fillHeight) { modifier in
             // Integrate with ScrollViewReader
             let listState = rememberLazyListState()
-            if isScrollEnabled {
-                // Scrolling in place of its ScrollView (or on its own), so this view dismisses the keyboard on a drag
-                DismissKeyboardOnScrollDrag(listState.interactionSource, EnvironmentValues.shared.scrollDismissesKeyboardMode.dismissesKeyboardOnScrollDrag)
-            }
+            // When scrolling in place of its ScrollView (or on its own), this view dismisses the keyboard on a drag.
+            // Applied on its own lazy node before the scrollable, so the connection receives this view's pre-scroll
+            let keyboardDismissModifier = Modifier.dismissKeyboardOnScrollDrag(listState.interactionSource, isScrollEnabled && EnvironmentValues.shared.scrollDismissesKeyboardMode.dismissesKeyboardOnScrollDrag)
             let flingBehavior = scrollTargetBehavior is ViewAlignedScrollTargetBehavior ? rememberSnapFlingBehavior(listState, SnapPosition.Start) : ScrollableDefaults.flingBehavior()
             let coroutineScope = rememberCoroutineScope()
             let scrollToID = ScrollToIDAction(key: listState) { id in
@@ -115,7 +114,7 @@ public struct LazyHStack : View, Renderable {
                     $0.set_horizontalStackVerticalAlignmentKey(alignment.key)
                     return ComposeResult.ok
                 } in: {
-                LazyRow(state: listState, modifier: modifier, horizontalArrangement: rowArrangement, verticalAlignment: rowAlignment, contentPadding: contentPadding, userScrollEnabled: isScrollEnabled, flingBehavior: flingBehavior) {
+                LazyRow(state: listState, modifier: modifier.then(keyboardDismissModifier), horizontalArrangement: rowArrangement, verticalAlignment: rowAlignment, contentPadding: contentPadding, userScrollEnabled: isScrollEnabled, flingBehavior: flingBehavior) {
                     itemCollector.value.initialize(
                         startItemIndex: 0,
                         item: { renderable, _ in

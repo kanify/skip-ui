@@ -71,10 +71,9 @@ public struct LazyHGrid: View, Renderable {
         ComposeContainer(axis: .horizontal, scrollAxes: scrollAxes, modifier: context.modifier, fillWidth: true) { modifier in
             // Integrate with our scroll-to-top and ScrollViewReader
             let gridState = rememberLazyGridState()
-            if isScrollEnabled {
-                // Scrolling in place of its ScrollView (or on its own), so this view dismisses the keyboard on a drag
-                DismissKeyboardOnScrollDrag(gridState.interactionSource, EnvironmentValues.shared.scrollDismissesKeyboardMode.dismissesKeyboardOnScrollDrag)
-            }
+            // When scrolling in place of its ScrollView (or on its own), this view dismisses the keyboard on a drag.
+            // Applied on its own lazy node before the scrollable, so the connection receives this view's pre-scroll
+            let keyboardDismissModifier = Modifier.dismissKeyboardOnScrollDrag(gridState.interactionSource, isScrollEnabled && EnvironmentValues.shared.scrollDismissesKeyboardMode.dismissesKeyboardOnScrollDrag)
             let flingBehavior = scrollTargetBehavior is ViewAlignedScrollTargetBehavior ? rememberSnapFlingBehavior(gridState, SnapPosition.Start) : ScrollableDefaults.flingBehavior()
             let coroutineScope = rememberCoroutineScope()
             let scrollToID = ScrollToIDAction(key: gridState) { id in
@@ -118,7 +117,7 @@ public struct LazyHGrid: View, Renderable {
                     $0.set_contentPadding(EdgeInsets())
                     return ComposeResult.ok
                 } in: {
-                LazyHorizontalGrid(state: gridState, modifier: modifier, rows: gridCells, horizontalArrangement: horizontalArrangement, verticalArrangement: verticalArrangement, contentPadding: contentPadding, userScrollEnabled: isScrollEnabled, flingBehavior: flingBehavior) {
+                LazyHorizontalGrid(state: gridState, modifier: modifier.then(keyboardDismissModifier), rows: gridCells, horizontalArrangement: horizontalArrangement, verticalArrangement: verticalArrangement, contentPadding: contentPadding, userScrollEnabled: isScrollEnabled, flingBehavior: flingBehavior) {
                     itemCollector.value.initialize(
                         startItemIndex: 0,
                         item: { renderable, _ in

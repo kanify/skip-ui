@@ -4,7 +4,7 @@
 extension ScrollDismissesKeyboardMode {
     /// Whether a finger drag on a scroll container dismisses the keyboard in this mode.
     ///
-    /// - Seealso: `DismissKeyboardOnScrollDrag(_:_:)` in `Skip/ScrollDragDismissesKeyboard.kt`
+    /// - Seealso: `Modifier.dismissKeyboardOnScrollDrag(_:_:)` in `Skip/ScrollDragDismissesKeyboard.kt`
     var dismissesKeyboardOnScrollDrag: Bool {
         return self == .immediately || self == .interactively
     }

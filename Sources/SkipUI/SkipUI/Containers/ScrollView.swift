@@ -62,6 +62,11 @@ public struct ScrollView : View, Renderable {
         let wantsVerticalScroll = axes.contains(.vertical) && !builtinScrollAxisSet.value.reduced.contains(Axis.Set.vertical)
         let wantsHorizontalScroll = axes.contains(.horizontal) && !builtinScrollAxisSet.value.reduced.contains(Axis.Set.horizontal)
         var scrollModifier: Modifier = Modifier
+        if wantsVerticalScroll || wantsHorizontalScroll {
+            // Before the scrollable on the scrolling node, so its connection receives this view's own pre-scroll.
+            // One scroll state serves both axes. A lazy child that scrolls in place of this view does its own
+            scrollModifier = scrollModifier.dismissKeyboardOnScrollDrag(scrollState.interactionSource, scrollDismissesKeyboard)
+        }
         var effectiveScrollAxes: Axis.Set = []
         if wantsVerticalScroll {
             scrollModifier = scrollModifier.verticalScroll(scrollState, enabled: !isScrollDisabled)
@@ -74,10 +79,6 @@ public struct ScrollView : View, Renderable {
                     }
                 })
             }
-        }
-        if wantsVerticalScroll || wantsHorizontalScroll {
-            // One scroll state serves both axes. A lazy child that scrolls in place of this view collects its own
-            DismissKeyboardOnScrollDrag(scrollState.interactionSource, scrollDismissesKeyboard)
         }
         if wantsHorizontalScroll {
             scrollModifier = scrollModifier.horizontalScroll(scrollState, enabled: !isScrollDisabled)
