@@ -7,7 +7,6 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.input.pointer.PointerEvent
 import androidx.compose.ui.input.pointer.PointerEventPass
-import androidx.compose.ui.input.pointer.PointerId
 import androidx.compose.ui.input.pointer.PointerType
 import androidx.compose.ui.input.pointer.positionChangeIgnoreConsumed
 import androidx.compose.ui.node.CompositionLocalConsumerModifierNode
@@ -20,7 +19,6 @@ import androidx.compose.ui.platform.LocalViewConfiguration
 import androidx.compose.ui.unit.IntSize
 import androidx.core.view.ViewCompat
 import androidx.core.view.WindowInsetsCompat
-import kotlin.math.abs
 
 /// Whether a finger is dragging a scroll container that dismisses the keyboard on scroll.
 ///
@@ -32,24 +30,26 @@ import kotlin.math.abs
 /// and hid the keyboard it had just shown. The connection now dismisses only while
 /// `isDragging` is true.
 ///
-/// Only a gesture that began with the keyboard already visible can report a drag: the node reads
-/// the keyboard's visibility once, when the gesture's first pointer goes down. A gesture that began
-/// with the keyboard down (a long press that focuses a field before it lifts, then wobbles or
-/// drags a selection) never dismisses the keyboard it opened.
-///
 /// `isDragging` is true in two cases:
-/// - A touch or stylus pointer is down on the scrolling node and, since the last pointer went
-///   down, has moved half the touch slop. This only says a finger may be dragging: a sloppy tap
-///   can move that far, but it clears again when the tap lifts (the scrollable did not take it),
-///   and a text field takes focus, and so opens the keyboard, only when the tap lifts. A pointer
-///   going down restarts the measurement, so a finger resting after a drag does not count while
-///   another finger taps a field.
-/// - The last pointer lifted after a drag that the scrollable took (a descendant consumed a move
-///   of a pressed pointer), and the scroll that drag started has not ended yet. The scrollable
-///   queues its drag deltas and runs them in a coroutine after the pointer event, so the deltas
-///   of a quick flick can reach the connection after the lift. This lasts until the connection's
-///   `onPreFling` (which runs after the last drag delta, also for a cancelled drag), a new pointer
-///   going down, or `scrollEndGraceMillis` after the lift, whichever comes first.
+/// - During a gesture that began with the keyboard already visible (read once, when the
+///   gesture's first pointer goes down), a descendant consumed a move of a pressed touch or stylus
+///   pointer within the long-press timeout of the last time the measurement restarted. That is the
+///   scrollable taking the drag (it consumes once it crosses its touch slop). A long press cannot
+///   get there: Compose's long-press detection is cancelled by a consumed move, so a field that a
+///   long press focuses saw no consumed move before the timeout, and a selection drag after the
+///   long press comes too late to count. A tap consumes no move. So neither a tap nor a long press
+///   on a field, nor a gesture that began with the keyboard down, can let a bring-into-view
+///   dismiss the keyboard. A pointer going down, or a pointer lifting while others stay down,
+///   restarts the measurement (and clears the flag this node set).
+/// - The last pointer lifted after such a drag, and the scroll that drag started has not ended
+///   yet. The scrollable queues its drag deltas and runs them in a coroutine after the pointer
+///   event, so the deltas of a quick flick can reach the connection after the lift. This lasts
+///   until the connection's `onPreFling` (which runs after the last drag delta, also for a
+///   cancelled drag), a new pointer going down, or `scrollEndGraceMillis` after the lift,
+///   whichever comes first.
+///
+/// A finger that rests for longer than the long-press timeout and then drags still scrolls, but
+/// that gesture does not dismiss the keyboard; the next drag does.
 ///
 /// A mouse wheel, a trackpad or the keyboard scrolls with no pressed pointer (`Wheel` and `Drag`
 /// share `UserInput`'s value in Compose 1.11), so those scrolls no longer dismiss the keyboard.
@@ -77,11 +77,6 @@ class KeyboardDismissDragTracker {
 
     internal fun awaitScrollEnd() {
         scrollEndDeadlineMillis = android.os.SystemClock.uptimeMillis() + scrollEndGraceMillis
-    }
-
-    internal fun reset() {
-        pointerDragging = false
-        scrollEndDeadlineMillis = 0L
     }
 
     /// Note a scroll that would have dismissed the keyboard before this tracker existed. Logs
@@ -130,8 +125,8 @@ private class KeyboardDismissDragTrackingElement(val tracker: KeyboardDismissDra
 
     override fun update(node: KeyboardDismissDragTrackingNode) {
         if (node.tracker !== tracker) {
-            node.resetGesture()
-            node.tracker.reset()
+            // Clear only what the node set on the old tracker: another node may share it.
+            node.clearOwnPointerState()
             node.tracker = tracker
         }
     }
@@ -143,70 +138,55 @@ private class KeyboardDismissDragTrackingElement(val tracker: KeyboardDismissDra
 
 @OptIn(ExperimentalComposeUiApi::class)
 private class KeyboardDismissDragTrackingNode(var tracker: KeyboardDismissDragTracker) : Modifier.Node(), PointerInputModifierNode, CompositionLocalConsumerModifierNode {
-    /// Where each pressed pointer was when the measurement last restarted.
-    private val startPositions = HashMap<PointerId, Offset>()
-    /// A descendant consumed a move of a pressed pointer during this gesture: the scrollable (or
-    /// another draggable) took the drag.
-    private var sawConsumedMove = false
     /// The keyboard was visible when this gesture's first pointer went down. Read once per gesture
     /// and kept until every pointer is up, also across a second pointer going down.
     private var keyboardVisibleAtGestureStart = false
-    /// This node set the shared tracker's `pointerDragging` during this gesture.
+    /// Uptime of the last measurement restart: the first down, or a later pointer going down or up.
+    private var measureStartMillis = 0L
+    /// A descendant consumed a move of a pressed pointer since the measurement restarted.
+    private var sawConsumedMove = false
+    /// This node set the shared tracker's `pointerDragging` since the measurement restarted.
     private var setPointerDragging = false
 
     override fun onPointerEvent(pointerEvent: PointerEvent, pass: PointerEventPass, bounds: IntSize) {
         val changes = pointerEvent.changes
         if (pass == PointerEventPass.Initial) {
-            // Initial pass: before any descendant, the scrollable included, sees the event, so the
-            // flag is set before the scroll the move leads to.
-            if (changes.any { it.pressed && !it.previousPressed }) {
-                // A pointer went down. Start measuring again from where every pressed pointer is
-                // now, so a finger left resting after a drag does not count as dragging while
-                // another finger taps a field.
+            val wentDown = changes.firstOrNull { it.pressed && !it.previousPressed }
+            if (wentDown != null) {
                 if (changes.none { it.previousPressed }) {
+                    // The gesture's first pointer: the only keyboard reading for this gesture.
                     keyboardVisibleAtGestureStart = isKeyboardVisible()
                 }
-                startPositions.clear()
-                for (change in changes) {
-                    if (change.pressed) {
-                        startPositions[change.id] = change.position
-                    }
-                }
-                sawConsumedMove = false
-                setPointerDragging = false
-                tracker.reset()
-                return
-            }
-            if (keyboardVisibleAtGestureStart && !tracker.pointerDragging) {
-                val threshold = currentValueOf(LocalViewConfiguration).touchSlop / 2f
-                for (change in changes) {
-                    if (!change.pressed || change.type == PointerType.Mouse) {
-                        continue
-                    }
-                    val start = startPositions[change.id]
-                    if (start == null) {
-                        startPositions[change.id] = change.position
-                    } else if (abs(change.position.x - start.x) >= threshold || abs(change.position.y - start.y) >= threshold) {
-                        tracker.pointerDragging = true
-                        setPointerDragging = true
-                        break
-                    }
+                // A new pointer ends any after-lift window, so a tap right after a drag is a tap.
+                tracker.scrollEnded()
+                restartMeasurement(wentDown.uptimeMillis)
+            } else {
+                val lifted = changes.firstOrNull { it.previousPressed && !it.pressed }
+                if (lifted != null && changes.any { it.pressed }) {
+                    // A pointer lifted while others stay down: a second finger's tap must not leave
+                    // the flag set for the rest of the gesture.
+                    restartMeasurement(lifted.uptimeMillis)
                 }
             }
         } else if (pass == PointerEventPass.Final) {
-            // Final pass: after the scrollable has handled the event on the Main pass.
+            // Final pass: after the scrollable has handled the event on the Main pass, and before
+            // the drag deltas it queued reach the connection.
+            val longPressTimeoutMillis = currentValueOf(LocalViewConfiguration).longPressTimeoutMillis
             for (change in changes) {
-                if (change.pressed && change.isConsumed && change.positionChangeIgnoreConsumed() != Offset.Zero) {
-                    sawConsumedMove = true
+                if (!change.pressed || change.type == PointerType.Mouse || !change.isConsumed || change.positionChangeIgnoreConsumed() == Offset.Zero) {
+                    continue
+                }
+                sawConsumedMove = true
+                if (keyboardVisibleAtGestureStart && !setPointerDragging && change.uptimeMillis - measureStartMillis <= longPressTimeoutMillis) {
+                    tracker.pointerDragging = true
+                    setPointerDragging = true
                 }
             }
             if (changes.none { it.pressed }) {
                 // The last pointer lifted. A drag the scrollable took may still have deltas queued:
-                // keep accepting them until its scroll ends. A tap (or any touch the scrollable did
-                // not take) ends here.
-                val wasScrollDrag = tracker.pointerDragging && sawConsumedMove
-                resetGesture()
-                tracker.pointerDragging = false
+                // keep accepting them until its scroll ends. Anything else ends here.
+                val wasScrollDrag = setPointerDragging && sawConsumedMove
+                clearOwnPointerState()
                 if (wasScrollDrag) {
                     tracker.awaitScrollEnd()
                 }
@@ -216,10 +196,10 @@ private class KeyboardDismissDragTrackingNode(var tracker: KeyboardDismissDragTr
 
     override fun onCancelPointerInput() {
         // The scrollable is cancelled with us and still stops its drag (and runs its queued
-        // deltas), so a cancelled scroll drag waits for its scroll to end like a lift does.
-        // Otherwise clear only what this node set: another node sharing the tracker may have
-        // opened the after-lift window, and a later cancel here must not wipe it.
-        val wasScrollDrag = tracker.pointerDragging && sawConsumedMove
+        // deltas), so a cancelled scroll drag of this node waits for its scroll to end like a
+        // lift does. Otherwise clear only what this node set: another node sharing the tracker
+        // may have opened the after-lift window, and a cancel here must not wipe it.
+        val wasScrollDrag = setPointerDragging && sawConsumedMove
         clearOwnPointerState()
         if (wasScrollDrag) {
             tracker.awaitScrollEnd()
@@ -230,29 +210,36 @@ private class KeyboardDismissDragTrackingNode(var tracker: KeyboardDismissDragTr
         clearOwnPointerState()
     }
 
-    private fun clearOwnPointerState() {
-        if (setPointerDragging) {
-            tracker.pointerDragging = false
-        }
-        resetGesture()
-    }
-
-    /// Whether the keyboard is showing (or opening) in this node's window. Read once per gesture.
-    private fun isKeyboardVisible(): Boolean {
-        val insets = ViewCompat.getRootWindowInsets(currentValueOf(LocalView)) ?: return false
-        return insets.isVisible(WindowInsetsCompat.Type.ime())
-    }
-
     // Not shared with siblings: this node sits on the scrolling node, whose scrollable already
     // hit-tests the same area without sharing, so hit testing is exactly what it was.
     override fun sharePointerInputWithSiblings(): Boolean {
         return false
     }
 
-    fun resetGesture() {
-        startPositions.clear()
+    private fun restartMeasurement(atMillis: Long) {
+        if (setPointerDragging) {
+            tracker.pointerDragging = false
+        }
+        setPointerDragging = false
+        sawConsumedMove = false
+        measureStartMillis = atMillis
+    }
+
+    /// Clear this node's gesture state and the dragging flag if this node set it. Leaves the
+    /// tracker's after-lift window alone.
+    fun clearOwnPointerState() {
+        if (setPointerDragging) {
+            tracker.pointerDragging = false
+        }
+        setPointerDragging = false
         sawConsumedMove = false
         keyboardVisibleAtGestureStart = false
-        setPointerDragging = false
+        measureStartMillis = 0L
+    }
+
+    /// Whether the keyboard is showing (or opening) in this node's window. Read once per gesture.
+    private fun isKeyboardVisible(): Boolean {
+        val insets = ViewCompat.getRootWindowInsets(currentValueOf(LocalView)) ?: return false
+        return insets.isVisible(WindowInsetsCompat.Type.ime())
     }
 }
