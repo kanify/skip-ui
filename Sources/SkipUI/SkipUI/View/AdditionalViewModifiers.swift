@@ -730,7 +730,19 @@ extension View {
     public func ignoresSafeArea(_ regions: SafeAreaRegions = .all, edges: Edge.Set = .all) -> any View {
         #if SKIP
         guard regions.contains(.container) else {
-            return self
+            // The keyboard region alone, at the bottom: the view keeps its place on screen and the keyboard slides
+            // over it (`ignoresKeyboard`, Skip/KeyboardInsets.kt), in the layout phase. Only where the presentation
+            // root lifts its content above the keyboard, which is where the bottom safe area is the system bars. The
+            // `.container` path (and so `.all`) still leaves the keyboard alone: content that ignores the container
+            // safe area keeps shrinking above the keyboard, as before
+            guard regions.contains(.keyboard) && edges.contains(.bottom) else {
+                return self
+            }
+            return ModifiedContent(content: self, modifier: RenderModifier { context in
+                let keyboard = rememberKeyboardInsets()
+                let liftsAboveKeyboard = EnvironmentValues.shared._safeArea?.absoluteSystemBarEdges.contains(Edge.Set.bottom) == true
+                return liftsAboveKeyboard ? context.modifier.ignoresKeyboard(keyboard) : context.modifier
+            })
         }
         return ModifiedContent(content: self, modifier: RenderModifier { renderable, context in
             IgnoresSafeAreaLayout(content: renderable, context: context, expandInto: edges)
