@@ -166,7 +166,7 @@ private let AlertDialogMaxWidth: Dp = 560.dp
                     let isScreenHeightIncludingSystemBars = android.os.Build.VERSION.SDK_INT >= 35 && LocalContext.current.applicationInfo.targetSdkVersion >= 35
                     if isEdgeToEdge && isScreenHeightIncludingSystemBars {
                         let bottomBarHeight = WindowInsets.systemBars.asPaddingValues().calculateBottomPadding()
-                        let largeInset = WindowInsets.safeDrawing.asPaddingValues().calculateTopPadding() + (24 * sheetDepth).dp + 44.dp
+                        let largeInset = systemBarsTopDp() + (24 * sheetDepth).dp + 44.dp
                         inset = max(min(heightInset, largeInset), heightInset - bottomBarHeight)
                     } else {
                         inset = heightInset
@@ -174,8 +174,11 @@ private let AlertDialogMaxWidth: Dp = 560.dp
                 case let .fraction(f):
                     inset = screenHeight * Float(1 - f)
                 default:
-                    // We have to delay access to WindowInsets until inside the ModalBottomSheet composable to get accurate values
-                    let topBarHeight = WindowInsets.safeDrawing.asPaddingValues().calculateTopPadding()
+                    // We have to delay access to WindowInsets until inside the ModalBottomSheet composable to get accurate values.
+                    // The top inset without the keyboard (`systemBarsTopDp`, Skip/KeyboardInsets.kt): the same value as
+                    // `safeDrawing`'s top, but a read of `safeDrawing` here re-ran this lambda on every frame of the
+                    // keyboard's slide
+                    let topBarHeight = systemBarsTopDp()
                     // Add 44 for draggable area in case content is not draggable
                     inset = topBarHeight + (24 * sheetDepth).dp + 44.dp
                 }
@@ -196,7 +199,7 @@ private let AlertDialogMaxWidth: Dp = 560.dp
             } else if !isEdgeToEdge {
                 systemBarEdges.remove(.top)
                 systemBarEdges.remove(.bottom)
-                let inset = WindowInsets.safeDrawing.asPaddingValues().calculateTopPadding()
+                let inset = systemBarsTopDp()
                 topInset.value = inset
                 // Push the presentation root content area below the top bar
                 androidx.compose.foundation.layout.Spacer(modifier: Modifier.height(inset))

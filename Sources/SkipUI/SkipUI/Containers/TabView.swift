@@ -489,13 +489,18 @@ public struct TabView : View, Renderable {
                                 let tabKey = key as! SkipTabViewRouteKey
                                 return NavEntry(tabKey, content: { key in
                                     let tabIndex = (key as! SkipTabViewRouteKey).index
-                                    // Inset manually where our container ignored the safe area, but we aren't showing a bar
-                                    let topPadding = ignoresSafeAreaEdges.contains(.top) ? WindowInsets.safeDrawing.asPaddingValues().calculateTopPadding() : 0.dp
-                                    var bottomPadding = 0.dp
+                                    // Inset manually where our container ignored the safe area, but we aren't showing a bar.
+                                    // No composition read of `WindowInsets.safeDrawing` or `WindowInsets.ime` (either recomposes
+                                    // this entry on every frame of the keyboard's slide): the band less the keyboard is applied in
+                                    // layout (Skip/KeyboardInsets.kt). The keyboard reader is remembered, so the modifier still
+                                    // compares equal for `TabEntryArguments`
+                                    let keyboard = rememberKeyboardInsets()
+                                    let topPadding = ignoresSafeAreaEdges.contains(.top) ? systemBarsTopDp() : 0.dp
+                                    var bottomBandPadding = 0.dp
                                     if bottomBarTopPx.value <= Float(0.0) && ignoresSafeAreaEdges.contains(.bottom) {
-                                        bottomPadding = max(0.dp, WindowInsets.safeDrawing.asPaddingValues().calculateBottomPadding() - WindowInsets.ime.asPaddingValues().calculateBottomPadding())
+                                        bottomBandPadding = keyboardRestBottomDp()
                                     }
-                                    let contentModifier = Modifier.fillMaxSize().padding(top: topPadding, bottom: bottomPadding)
+                                    let contentModifier = Modifier.fillMaxSize().padding(top: topPadding).paddingBottomAboveKeyboard(keyboard, bottomBandPadding)
                                     let tabViewSafeArea = tabViewSafeAreaState.value
                                     var contentSafeArea = tabViewSafeArea?.insetting(Edge.bottom, to: bottomBarTopPx.value)
                                     if tabNavLeadingEndPx.value > Float(0.0) {

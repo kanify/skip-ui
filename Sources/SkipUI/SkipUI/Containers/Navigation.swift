@@ -304,6 +304,9 @@ public struct NavigationStack : View, Renderable {
         }
         let searchFieldPadding = 16.dp
         let density = LocalDensity.current
+        // The keyboard, read in the layout phase only (Skip/KeyboardInsets.kt): the system band this entry pads where
+        // it extends into it is covered by the keyboard as it rises
+        let keyboard = rememberKeyboardInsets()
         let searchFieldHeightPx = with(density) { searchFieldHeight.dp.toPx() + searchFieldPadding.toPx() }
         let searchFieldOffsetPx = rememberSaveable(stateSaver: context.stateSaver as! Saver<Float, Any>) { mutableStateOf(Float(0.0)) }
         let searchFieldScrollConnection = remember { SearchFieldScrollConnection(heightPx: searchFieldHeightPx, offsetPx: searchFieldOffsetPx) }
@@ -645,12 +648,14 @@ public struct NavigationStack : View, Renderable {
                     .insetting(.top, to: effectiveTopBarBottomPx)
                     .insetting(.bottom, to: bottomBarTopPx.value)
                 // Inset manually for any edge where our container ignored the safe area, but we aren't showing a bar
-                let topPadding = effectiveTopBarBottomPx <= Float(0.0) && arguments.ignoresSafeAreaEdges.contains(.top) ? WindowInsets.safeDrawing.asPaddingValues().calculateTopPadding() : 0.dp
-                var bottomPadding = 0.dp
+                // No composition read of `WindowInsets.safeDrawing` or `WindowInsets.ime`: either recomposes this entry
+                // on every frame of the keyboard's slide. The band less the keyboard is applied in layout
+                let topPadding = effectiveTopBarBottomPx <= Float(0.0) && arguments.ignoresSafeAreaEdges.contains(.top) ? systemBarsTopDp() : 0.dp
+                var bottomBandPadding = 0.dp
                 if bottomBarTopPx.value <= Float(0.0) && arguments.ignoresSafeAreaEdges.contains(.bottom) {
-                    bottomPadding = max(0.dp, WindowInsets.safeDrawing.asPaddingValues().calculateBottomPadding() - WindowInsets.ime.asPaddingValues().calculateBottomPadding())
+                    bottomBandPadding = keyboardRestBottomDp()
                 }
-                let contentModifier = Modifier.fillMaxWidth().weight(Float(1.0)).padding(top: topPadding, bottom: bottomPadding)
+                let contentModifier = Modifier.fillMaxWidth().weight(Float(1.0)).padding(top: topPadding).paddingBottomAboveKeyboard(keyboard, bottomBandPadding)
 
                 topBar()
                 Box(modifier: contentModifier, contentAlignment: androidx.compose.ui.Alignment.Center) {
@@ -719,7 +724,10 @@ public struct NavigationStack : View, Renderable {
                 // arguments.ignoresSafeAreaEdges contains it, so content does not overlap the status bar or home
                 // indicator.
                 var contentModifier = Modifier.fillMaxSize()
-                let safeTopDp = WindowInsets.safeDrawing.asPaddingValues().calculateTopPadding()
+                // The top inset without the keyboard: `WindowInsets.safeDrawing` includes the keyboard's insets object,
+                // so reading it here recomposed this entry on every frame of the keyboard's slide (same value: the
+                // keyboard has no top inset)
+                let safeTopDp = systemBarsTopDp()
                 let topBarBottomDp: Dp
                 if showsTopBar {
                     if isInlineTitleDisplayMode {
@@ -759,10 +767,14 @@ public struct NavigationStack : View, Renderable {
                     ) {}
                 }
 
+                // The system band follows the keyboard in the layout phase (`paddingBottomAboveKeyboard`,
+                // `heightAboveKeyboard`): its resting height is composed here, the keyboard is subtracted in layout
+                var bottomPaddingFollowsKeyboard = false
                 if bottomBarHeightPx.value > Float(0.0) {
                     bottomPadding = with(density) { bottomBarHeightPx.value.toDp() }
                 } else if arguments.ignoresSafeAreaEdges.contains(.bottom) {
-                    bottomPadding = max(0.dp, WindowInsets.safeDrawing.asPaddingValues().calculateBottomPadding() - WindowInsets.ime.asPaddingValues().calculateBottomPadding())
+                    bottomPadding = keyboardRestBottomDp()
+                    bottomPaddingFollowsKeyboard = true
                 } else {
                     bottomPadding = 0.dp
                 }
@@ -779,16 +791,21 @@ public struct NavigationStack : View, Renderable {
                 }
 
                 if bottomPadding.value > Float(0.0), let bottomBarUnderlayColor {
+                    let underlayHeight = bottomPaddingFollowsKeyboard ? Modifier.heightAboveKeyboard(keyboard, bottomPadding) : Modifier.height(bottomPadding)
                     Box(
                         modifier: Modifier
                             .align(androidx.compose.ui.Alignment.BottomCenter)
                             .fillMaxWidth()
-                            .height(bottomPadding)
+                            .then(underlayHeight)
                             .background(bottomBarUnderlayColor)
                     ) {}
                 }
 
-                contentModifier = contentModifier.padding(top: topPadding, bottom: bottomPadding)
+                if bottomPaddingFollowsKeyboard {
+                    contentModifier = contentModifier.padding(top: topPadding).paddingBottomAboveKeyboard(keyboard, bottomPadding)
+                } else {
+                    contentModifier = contentModifier.padding(top: topPadding, bottom: bottomPadding)
+                }
                 Box(modifier: contentModifier, contentAlignment: androidx.compose.ui.Alignment.Center) {
                     var topPadding = 0.dp
                     let searchableState: SearchableState? = arguments.isRoot ? (EnvironmentValues.shared._searchableState ?? searchableStatePreference.value.reduced) : nil

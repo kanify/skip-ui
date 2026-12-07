@@ -38,6 +38,7 @@ import androidx.compose.ui.platform.LocalLayoutDirection
         let materialColorScheme = preferredColorScheme.value.reduced.colorScheme?.asMaterialTheme() ?? defaultColorScheme?.asMaterialTheme() ?? MaterialTheme.colorScheme
         MaterialTheme(colorScheme: materialColorScheme) {
             let presentationBounds = remember { mutableStateOf(Rect.Zero) }
+            let keyboard = rememberKeyboardInsets()
             let density = LocalDensity.current
             let layoutDirection = LocalLayoutDirection.current
             var rootModifier = Modifier
@@ -49,9 +50,9 @@ import androidx.compose.ui.platform.LocalLayoutDirection
             if systemBarEdges.contains(.trailing) {
                 rootModifier = rootModifier.windowInsetsPadding(WindowInsets.safeDrawing.only(WindowInsetsSides.End))
             }
-            if systemBarEdges.contains(.bottom) {
-                rootModifier = rootModifier.imePadding()
-            }
+            // No `imePadding()` here: the root keeps its size while the keyboard moves, so its bounds and the safe
+            // area composed below never change with the keyboard. The content box is lifted above the keyboard in the
+            // layout phase instead (`keyboardLift`, Skip/KeyboardInsets.kt)
             rootModifier = rootModifier.background(Color.background.colorImpl())
                 .onGloballyPositionedInWindow {
                     presentationBounds.value = $0
@@ -64,11 +65,14 @@ import androidx.compose.ui.platform.LocalLayoutDirection
                 // because we've padded the content to within horizontal safe insets already, mirroring standard
                 // Android app behavior like e.g. Settings
                 var (safeLeft, safeTop, safeRight, safeBottom) = presentationBounds.value
+                // Insets without the keyboard: a composition read of `WindowInsets.safeDrawing` or `WindowInsets.ime`
+                // would recompose this root, and push a new safe area to every reader of it, on every frame of the
+                // keyboard's slide. The keyboard is applied by `keyboardLift` below, in the layout phase
                 if systemBarEdges.contains(.top) {
-                    safeTop += WindowInsets.safeDrawing.getTop(density)
+                    safeTop += systemBarsTopPx()
                 }
                 if systemBarEdges.contains(.bottom) {
-                    safeBottom -= max(0, WindowInsets.safeDrawing.getBottom(density) - WindowInsets.ime.getBottom(density))
+                    safeBottom -= keyboardRestBottomPx()
                 }
                 let safeBounds = Rect(left: safeLeft, top: safeTop, right: safeRight, bottom: safeBottom)
                 let safeArea = SafeArea(presentation: presentationBounds.value, safe: safeBounds, absoluteSystemBars: systemBarEdges)
@@ -89,7 +93,13 @@ import androidx.compose.ui.platform.LocalLayoutDirection
                     $0.set_scrollAxes(Axis.Set(rawValue: 0))
                     return ComposeResult.ok
                 } in: {
-                    Box(modifier: Modifier.fillMaxSize().padding(safeArea), contentAlignment = androidx.compose.ui.Alignment.Center) {
+                    var contentModifier = Modifier.fillMaxSize().padding(safeArea)
+                    if systemBarEdges.contains(.bottom) {
+                        // Above the keyboard, by the part of it above the resting bottom inset: with that inset's
+                        // padding, `max(rest, ime)` in all, the room `imePadding()` used to leave
+                        contentModifier = contentModifier.keyboardLift(keyboard)
+                    }
+                    Box(modifier: contentModifier, contentAlignment = androidx.compose.ui.Alignment.Center) {
                         content(context)
                     }
                 }

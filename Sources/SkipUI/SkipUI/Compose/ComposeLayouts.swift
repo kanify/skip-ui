@@ -177,6 +177,14 @@ private func flexibleLayoutFloat(_ value: CGFloat?) -> Float? {
         bottomAdjacencyTolerancePx,
         safeArea.presentationBoundsPx.bottom - safeArea.safeBoundsPx.bottom
     )
+    // The keyboard, read in the layout phase and in the position callback only (Skip/KeyboardInsets.kt). Where the
+    // bottom safe area is the system bars alone, the presentation root lifts its content above the keyboard, so the
+    // bottom band this layout expands into is covered by the keyboard as it rises: the expansion is that band less
+    // the keyboard's inset (what the composed safe area used to say when the root padded itself by the keyboard), and
+    // a view at the lifted bottom edge still counts as adjacent to it
+    let keyboard = rememberKeyboardInsets()
+    let keyboardDensity = LocalDensity.current
+    let keyboardCoversBottom = safeArea.absoluteSystemBarEdges.contains(Edge.Set.bottom)
 
     if !logTag.isEmpty {
         LaunchedEffect(logTag, expandInto.rawValue, checkEdges.rawValue) {
@@ -230,7 +238,8 @@ private func flexibleLayoutFloat(_ value: CGFloat?) -> Float? {
     } in: {
         Layout(modifier: modifier.onGloballyPositionedInWindow {
             let probeEdges = effectiveExpandInto.union(checkEdges)
-            let newEdges = adjacentSafeAreaEdges(bounds: $0, safeArea: safeArea, isRTL: isRTL, checkEdges: probeEdges, bottomTolerancePx: effectiveBottomAdjacencyTolerancePx)
+            let keyboardReachPx = keyboardCoversBottom ? keyboard.reachPx(keyboardDensity) : 0
+            let newEdges = adjacentSafeAreaEdges(bounds: $0, safeArea: safeArea, isRTL: isRTL, checkEdges: probeEdges, bottomTolerancePx: effectiveBottomAdjacencyTolerancePx + Float(keyboardReachPx))
             if !logTag.isEmpty {
                 let previous = edgesState.value
                 if newEdges != previous {
@@ -249,16 +258,17 @@ private func flexibleLayoutFloat(_ value: CGFloat?) -> Float? {
             guard !measurables.isEmpty() else {
                 return layout(width: 0, height: 0) {}
             }
+            let layoutExpansionBottom = keyboardCoversBottom ? max(0, expansionBottom - keyboard.imePx(keyboardDensity)) : expansionBottom
             // Guard the arithmetic: in an intrinsic measurement pass (e.g. a parent fill in a
             // scroll direction using IntrinsicSize.Max) Compose calls measure with
             // maxHeight == Constraints.Infinity, and adding the expansion overflows Int to a
             // negative value, crashing Constraints.copy. Preserve Infinity and never go below
             // the min constraints
-            let updatedConstraints = constraints.copy(maxWidth: constraint(constraints.maxWidth, adding: expansionLeft + expansionRight, atLeast: constraints.minWidth), maxHeight: constraint(constraints.maxHeight, adding: expansionTop + expansionBottom, atLeast: constraints.minHeight))
+            let updatedConstraints = constraints.copy(maxWidth: constraint(constraints.maxWidth, adding: expansionLeft + expansionRight, atLeast: constraints.minWidth), maxHeight: constraint(constraints.maxHeight, adding: expansionTop + layoutExpansionBottom, atLeast: constraints.minHeight))
             let targetPlaceables = measurables.map { $0.measure(updatedConstraints) }
             layout(width: targetPlaceables[0].width, height: targetPlaceables[0].height) {
                 // Layout will center extra space by default
-                let relativeTop = expansionTop - ((expansionTop + expansionBottom) / 2)
+                let relativeTop = expansionTop - ((expansionTop + layoutExpansionBottom) / 2)
                 let expansionLeading = isRTL ? expansionRight : expansionLeft
                 let relativeLeading = expansionLeading - ((expansionLeft + expansionRight) / 2)
                 for targetPlaceable in targetPlaceables {
