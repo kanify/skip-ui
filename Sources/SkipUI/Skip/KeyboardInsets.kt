@@ -5,12 +5,18 @@ package skip.ui
 import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.displayCutout
 import androidx.compose.foundation.layout.ime
+import androidx.compose.foundation.layout.onConsumedWindowInsetsChanged
 import androidx.compose.foundation.layout.systemBars
 import androidx.compose.foundation.layout.union
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.MutableState
 import androidx.compose.runtime.Stable
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.modifier.ModifierLocalModifierNode
+import androidx.compose.ui.modifier.modifierLocalMapOf
+import androidx.compose.ui.modifier.modifierLocalOf
 import androidx.compose.ui.layout.Measurable
 import androidx.compose.ui.layout.MeasureResult
 import androidx.compose.ui.layout.MeasureScope
@@ -44,6 +50,11 @@ import androidx.compose.ui.unit.Dp
 /// composition to every frame of the slide again.
 @Stable
 class KeyboardInsets internal constructor(private val ime: WindowInsets, private val rest: WindowInsets) {
+    /// The insets an ancestor already consumed where `keyboardLift` sits, as `onConsumedWindowInsetsChanged`
+    /// reports them. Material3's `ModalBottomSheet` pads its content by the keyboard itself (`imePadding()`) and
+    /// so consumes it: inside every sheet and cover the keyboard is already applied above the presentation root.
+    internal val consumed: MutableState<WindowInsets> = mutableStateOf(WindowInsets(0, 0, 0, 0))
+
     /// The keyboard's inset from the window's bottom, in px.
     fun imePx(density: Density): Int = ime.getBottom(density)
 
@@ -52,6 +63,18 @@ class KeyboardInsets internal constructor(private val ime: WindowInsets, private
 
     /// How far the keyboard reaches above `restPx`, in px: 0 until its top passes the navigation bar's.
     fun reachPx(density: Density): Int = maxOf(0, imePx(density) - restPx(density))
+
+    /// What the root still has to do about the keyboard, in px, beyond the resting inset its safe area pads: the
+    /// room needed from the window's bottom is `max(rest, ime)`; an ancestor may already have padded `consumed` of it
+    /// and the safe area pads `rest`. Positive: lift the content by that much. Negative (inside a Material3 sheet,
+    /// which already padded the whole keyboard): the resting inset is under the keyboard, so give it back to the
+    /// content. In the activity's window nothing is consumed and this is `reachPx`.
+    fun liftPx(density: Density): Int {
+        val ime = imePx(density)
+        val rest = restPx(density)
+        val already = consumed.value.getBottom(density)
+        return maxOf(rest, ime) - already - rest
+    }
 }
 
 /// The window's keyboard inset reader. The same instance while the window's insets objects are the
@@ -83,10 +106,13 @@ fun keyboardRestBottomPx(): Int = WindowInsets.systemBars.union(WindowInsets.dis
 @Composable
 fun keyboardRestBottomDp(): Dp = with(LocalDensity.current) { keyboardRestBottomPx().toDp() }
 
-/// Lay the content out above the keyboard: measured `reachPx` shorter, placed at the top, reporting
-/// the height it was given (so a centring parent does not move it). For a presentation root's content
-/// box, inside the resting bottom inset.
-fun Modifier.keyboardLift(keyboard: KeyboardInsets): Modifier = this then KeyboardLiftElement(keyboard)
+/// Lay the content out above the keyboard: measured `liftPx` shorter (or, where an ancestor already padded the
+/// keyboard, as much taller as the resting inset the keyboard now covers), placed at the top, reporting the height it
+/// was given (so a centring parent does not move it). For a presentation root's content box, inside the resting
+/// bottom inset. Reads the insets its ancestors consumed, as `imePadding()` did: a raw read of the keyboard inside a
+/// Material3 sheet, which pads the keyboard itself, lifted the content a second time and squeezed it to nothing.
+fun Modifier.keyboardLift(keyboard: KeyboardInsets): Modifier =
+    this.onConsumedWindowInsetsChanged { keyboard.consumed.value = it } then KeyboardLiftElement(keyboard)
 
 /// Bottom padding of `bottom` less the keyboard's inset, in the layout phase. The navigation bar band
 /// a container pads when it extends into it: the keyboard covers the band as it rises.
@@ -116,13 +142,21 @@ private data class KeyboardLiftElement(val keyboard: KeyboardInsets) : ModifierN
 
 private class KeyboardLiftNode(var keyboard: KeyboardInsets) : Modifier.Node(), LayoutModifierNode {
     override fun MeasureScope.measure(measurable: Measurable, constraints: Constraints): MeasureResult {
-        val lift = if (constraints.hasBoundedHeight) keyboard.reachPx(this).coerceIn(0, constraints.maxHeight) else 0
+        val lift = if (constraints.hasBoundedHeight) {
+            keyboard.liftPx(this).coerceIn(-keyboard.restPx(this), constraints.maxHeight)
+        } else {
+            0
+        }
         if (lift == 0) {
             val placeable = measurable.measure(constraints)
             return layout(placeable.width, placeable.height) { placeable.place(0, 0) }
         }
-        val height = constraints.maxHeight - lift
-        val placeable = measurable.measure(constraints.copy(minHeight = minOf(constraints.minHeight, height), maxHeight = height))
+        // Positive: shorter by the lift. Negative: taller by the resting inset the keyboard covers, running into
+        // the safe-area padding below (placed at the top, so it extends downward only).
+        val height = maxOf(0, constraints.maxHeight - lift)
+        val tight = constraints.minHeight == constraints.maxHeight
+        val inner = constraints.copy(minHeight = if (tight) height else minOf(constraints.minHeight, height), maxHeight = height)
+        val placeable = measurable.measure(inner)
         val reported = (placeable.height + lift).coerceIn(constraints.minHeight, constraints.maxHeight)
         return layout(placeable.width, reported) { placeable.place(0, 0) }
     }
@@ -164,9 +198,15 @@ private data class IgnoresKeyboardElement(val keyboard: KeyboardInsets) : Modifi
     }
 }
 
-private class IgnoresKeyboardNode(var keyboard: KeyboardInsets) : Modifier.Node(), LayoutModifierNode {
+/// Set below a view that already ignores the keyboard, so a nested one does not extend a second time: the outer view
+/// is laid out at its resting size already, and the inner view sits where it would with the keyboard down.
+private val ModifierLocalIgnoresKeyboard = modifierLocalOf { false }
+
+private class IgnoresKeyboardNode(var keyboard: KeyboardInsets) : Modifier.Node(), LayoutModifierNode, ModifierLocalModifierNode {
+    override val providedValues = modifierLocalMapOf(ModifierLocalIgnoresKeyboard to true)
+
     override fun MeasureScope.measure(measurable: Measurable, constraints: Constraints): MeasureResult {
-        val reach = keyboard.reachPx(this)
+        val reach = if (ModifierLocalIgnoresKeyboard.current) 0 else keyboard.reachPx(this)
         if (reach <= 0) {
             val placeable = measurable.measure(constraints)
             return layout(placeable.width, placeable.height) { placeable.place(0, 0) }
