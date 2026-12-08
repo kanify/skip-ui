@@ -55,7 +55,7 @@ class SkipAlertAction(
 @Composable
 fun SkipIOSAlertDialog(
     onDismissRequest: () -> Unit,
-    actions: List<SkipAlertAction>,
+    actions: kotlin.collections.List<SkipAlertAction>,
     containerColor: Color,
     titleColor: Color,
     messageColor: Color,
