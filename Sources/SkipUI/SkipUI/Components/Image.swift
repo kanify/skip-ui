@@ -541,7 +541,7 @@ public struct Image : View, Renderable, Equatable {
         case "location": return "Icons.Outlined.LocationOn" //􀋑
         case "lock": return "Icons.Outlined.Lock" //􀎠
         case "line.3.horizontal": return "Icons.Outlined.Menu" //􀌇
-        case "ellipsis": return "Icons.Outlined.MoreVert" //􀍠
+        case "ellipsis": return "Icons.Outlined.MoreHoriz" //􀍠 SHVR: horizontal dots, as iOS draws them (was MoreVert)
         case "bell": return "Icons.Outlined.Notifications" //􀋙
         case "person": return "Icons.Outlined.Person" //􀉩
         case "mappin.circle": return "Icons.Outlined.Place" //􀎪
@@ -630,6 +630,7 @@ public struct Image : View, Renderable, Equatable {
         case "Icons.Outlined.MailOutline": return Icons.Outlined.MailOutline
         case "Icons.Outlined.Menu": return Icons.Outlined.Menu
         case "Icons.Outlined.MoreVert": return Icons.Outlined.MoreVert
+        case "Icons.Outlined.MoreHoriz": return Icons.Outlined.MoreHoriz
         case "Icons.Outlined.Notifications": return Icons.Outlined.Notifications
         case "Icons.Outlined.Person": return Icons.Outlined.Person
         case "Icons.Outlined.Phone": return Icons.Outlined.Phone
