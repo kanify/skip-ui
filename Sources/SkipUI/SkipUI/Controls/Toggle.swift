@@ -6,11 +6,13 @@ import Foundation
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Row
 import androidx.compose.material.ContentAlpha
+import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Switch
 import androidx.compose.material3.SwitchColors
 import androidx.compose.material3.SwitchDefaults
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.luminance
 #endif
 
 // SKIP @bridge
@@ -63,16 +65,24 @@ public struct Toggle : View, Renderable {
     }
 
     @Composable override func Render(context: ComposeContext) {
-        let colors: SwitchColors
-        if let tint = EnvironmentValues.shared._tint {
-            let tintColor = tint.colorImpl()
-            colors = SwitchDefaults.colors(checkedTrackColor: tintColor, disabledCheckedTrackColor: tintColor.copy(alpha: ContentAlpha.disabled))
-        } else {
-            colors = SwitchDefaults.colors()
-        }
+        // SHVR: iOS's switch. A green on-track (or the tint), a light grey off-track, white thumbs and no border
+        let isDark = MaterialTheme.colorScheme.background.luminance() < Float(0.5)
+        let onTrack = EnvironmentValues.shared._tint?.colorImpl() ?? (isDark ? androidx.compose.ui.graphics.Color(0xFF30D158.toLong()) : androidx.compose.ui.graphics.Color(0xFF34C759.toLong()))
+        let offTrack = isDark ? androidx.compose.ui.graphics.Color(0xFF39393D.toLong()) : androidx.compose.ui.graphics.Color(0xFFE9E9EB.toLong())
+        let thumb = androidx.compose.ui.graphics.Color.White
+        let clear = androidx.compose.ui.graphics.Color.Transparent
+        let colors: SwitchColors = SwitchDefaults.colors(
+            checkedThumbColor: thumb, checkedTrackColor: onTrack, checkedBorderColor: clear,
+            uncheckedThumbColor: thumb, uncheckedTrackColor: offTrack, uncheckedBorderColor: clear,
+            disabledCheckedThumbColor: thumb, disabledCheckedTrackColor: onTrack.copy(alpha: ContentAlpha.disabled), disabledCheckedBorderColor: clear,
+            disabledUncheckedThumbColor: thumb, disabledUncheckedTrackColor: offTrack.copy(alpha: ContentAlpha.disabled), disabledUncheckedBorderColor: clear
+        )
+        // A non-nil thumb content keeps the thumb at full size when off, as iOS draws it, instead of Material's small
+        // unchecked thumb
+        let thumbContent: @Composable () -> Void = { }
         if EnvironmentValues.shared._labelsHidden {
             PaddingLayout(padding: EdgeInsets(top: -6.0, leading: 0.0, bottom: -6.0, trailing: 0.0), context: context) { context in
-                Switch(modifier: context.modifier, checked: isOn.wrappedValue, onCheckedChange: { isOn.wrappedValue = $0 }, enabled: EnvironmentValues.shared.isEnabled, colors: colors)
+                Switch(modifier: context.modifier, checked: isOn.wrappedValue, onCheckedChange: { isOn.wrappedValue = $0 }, thumbContent: thumbContent, enabled: EnvironmentValues.shared.isEnabled, colors: colors)
             }
         } else {
             let contentContext = context.content()
@@ -82,7 +92,7 @@ public struct Toggle : View, Renderable {
                         label.Compose(context: contentContext)
                     }
                     PaddingLayout(padding: EdgeInsets(top: -6.0, leading: 0.0, bottom: -6.0, trailing: 0.0), context: context) { context in
-                        Switch(checked: isOn.wrappedValue, onCheckedChange: { isOn.wrappedValue = $0 }, enabled: EnvironmentValues.shared.isEnabled, colors: colors)
+                        Switch(checked: isOn.wrappedValue, onCheckedChange: { isOn.wrappedValue = $0 }, thumbContent: thumbContent, enabled: EnvironmentValues.shared.isEnabled, colors: colors)
                     }
                 }
             }
