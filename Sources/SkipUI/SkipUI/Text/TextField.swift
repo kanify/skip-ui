@@ -148,7 +148,8 @@ public struct TextField : View, Renderable {
         }
         if let tfContentPadding = EnvironmentValues.shared._textFieldContentPadding {
             let interactionSource = options.interactionSource ?? remember { MutableInteractionSource() }
-            let cursorColor = (EnvironmentValues.shared._tint ?? Color.primary).colorImpl()
+            // SHVR: the accent, as iOS tints the caret and as the outlined field's default cursor already is (was the ink)
+            let cursorColor = (EnvironmentValues.shared._tint ?? Color.accentColor).colorImpl()
             // Unlike `OutlinedTextField`, `BasicTextField` colors its text solely from the text style, so
             // fold in the foreground color that `styleInfo` hands back separately from the style itself.
             let entryColor = Self.textColor(styleInfo: styleInfo, enabled: options.enabled)
