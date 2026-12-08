@@ -140,101 +140,115 @@ private let AlertDialogMaxWidth: Dp = 560.dp
         }
         let properties = ModalBottomSheetProperties(shouldDismissOnBackPress: !backDismissDisabled)
         ModalBottomSheet(onDismissRequest: onDismissRequest, sheetState: sheetState, sheetMaxWidth: sheetMaxWidth, sheetGesturesEnabled: !interactiveDismissDisabled, containerColor: androidx.compose.ui.graphics.Color.Unspecified, shape: shape, dragHandle: nil, contentWindowInsets: { WindowInsets(0.dp, 0.dp, 0.dp, 0.dp) }, properties: properties) {
-            
-            SyncSystemBarsWithTheme()
-            
-            let verticalSizeClass = EnvironmentValues.shared.verticalSizeClass
-            let isEdgeToEdge = EnvironmentValues.shared._isEdgeToEdge == true
-            let sheetDepth = EnvironmentValues.shared._sheetDepth
-            var systemBarEdges: Edge.Set = isFullScreen ? .all : [.top, .bottom]
-
-            let detentPreferences = rememberSaveable(stateSaver: context.stateSaver as! Saver<Preference<PresentationDetentPreferences>, Any>) { mutableStateOf(Preference<PresentationDetentPreferences>(key: PresentationDetentPreferenceKey.self)) }
-            let reducedDetentPreferences = detentPreferences.value.reduced
-            let dragIndicatorPreferences = rememberSaveable(stateSaver: context.stateSaver as! Saver<Preference<PresentationDragIndicatorPreferences>, Any>) { mutableStateOf(Preference<PresentationDragIndicatorPreferences>(key: PresentationDragIndicatorPreferenceKey.self)) }
-            let reducedDragIndicatorVisibility = dragIndicatorPreferences.value.reduced.visibility
-
-            if !isFullScreen && verticalSizeClass != .compact {
-                systemBarEdges.remove(.top)
-                if !isEdgeToEdge {
-                    systemBarEdges.remove(.bottom)
-                }
-
-                // TODO: add custom cases
-                // Add inset depending on the presentation detent
-                let inset: Dp
-                let screenHeight = LocalConfiguration.current.screenHeightDp.dp
-                let detent: PresentationDetent = reducedDetentPreferences.detent
-                switch detent {
-                case .medium:
-                    inset = screenHeight / 2
-                case let .height(h):
-                    // A height detent is h of content above the system navigation bar. In edge-to-edge mode the content
-                    // box runs to the bottom of the window and the presentation root pads the navigation bar inside it,
-                    // so raise the sheet by the bar's height, but never above the large position. The bar height ignores
-                    // the keyboard, so the sheet keeps its height while the keyboard shows. Where screenHeightDp already
-                    // excludes the system bars (before targetSdk 35 on Android 15), the sheet is already that much taller
-                    let heightInset = screenHeight - h.dp
-                    let isScreenHeightIncludingSystemBars = android.os.Build.VERSION.SDK_INT >= 35 && LocalContext.current.applicationInfo.targetSdkVersion >= 35
-                    if isEdgeToEdge && isScreenHeightIncludingSystemBars {
-                        let bottomBarHeight = WindowInsets.systemBars.asPaddingValues().calculateBottomPadding()
-                        let largeInset = systemBarsTopDp() + (24 * sheetDepth).dp + 44.dp
-                        inset = max(min(heightInset, largeInset), heightInset - bottomBarHeight)
-                    } else {
-                        inset = heightInset
-                    }
-                case let .fraction(f):
-                    inset = screenHeight * Float(1 - f)
-                default:
-                    // We have to delay access to WindowInsets until inside the ModalBottomSheet composable to get accurate values.
-                    // The top inset without the keyboard (`systemBarsTopDp`, Skip/KeyboardInsets.kt): the same value as
-                    // `safeDrawing`'s top, but a read of `safeDrawing` here re-ran this lambda on every frame of the
-                    // keyboard's slide
-                    let topBarHeight = systemBarsTopDp()
-                    // Add 44 for draggable area in case content is not draggable
-                    inset = topBarHeight + (24 * sheetDepth).dp + 44.dp
-                }
-
-                topInset.value = inset
-                // Draw the drag handle and the presentation root content area below it
-                androidx.compose.foundation.layout.Spacer(modifier: Modifier.height(inset - handleHeight - handlePadding))
-                Row(modifier: Modifier.fillMaxWidth(), horizontalArrangement: Arrangement.Center) {
-                    // Honor `presentationDragIndicator(.hidden)` by suppressing the capsule while
-                    // preserving its vertical footprint so the content does not shift.
-                    if reducedDragIndicatorVisibility == Visibility.hidden {
-                        androidx.compose.foundation.layout.Spacer(modifier: Modifier.height(handleHeight))
-                    } else {
-                        Capsule().fill(Color.primary.opacity(0.4)).frame(width: 60.0, height: Double(handleHeight.value)).Compose(context: context)
-                    }
-                }
-                androidx.compose.foundation.layout.Spacer(modifier: Modifier.height(handlePadding))
-            } else if !isEdgeToEdge {
-                systemBarEdges.remove(.top)
-                systemBarEdges.remove(.bottom)
-                let inset = systemBarsTopDp()
-                topInset.value = inset
-                // Push the presentation root content area below the top bar
-                androidx.compose.foundation.layout.Spacer(modifier: Modifier.height(inset))
-            } else {
-                topInset.value = 0.dp
-            }
-
-            let clipShape = RoundedCornerShape(topStart: isFullScreen ? 0.dp : overlayPresentationCornerRadius.dp, topEnd: isFullScreen ? 0.dp : overlayPresentationCornerRadius.dp)
-            let contentModifier = Modifier.weight(Float(1.0)).clip(clipShape)
-            Box(modifier: interactiveDismissDisabled ? contentModifier.nestedScroll(DisableScrollToDismissConnection()) : contentModifier) {
-                // ModalBottomSheetContent reads the sheet's offset while composing, so it recomposes and re-invokes
-                // this content lambda on every frame of the slide and of a drag. The presentation root lives in its
-                // own function whose arguments are the same on each of those passes, so Compose skips it
-                SheetPresentationRoot(sheetState: sheetState, isPresented: isPresented, isFullScreen: isFullScreen, sheetDepth: sheetDepth, systemBarEdgesRawValue: systemBarEdges.rawValue, context: context, contentRenderables: contentRenderables, interactiveDismissDisabledCollector: interactiveDismissDisabledCollector, detentPreferences: detentPreferences, dragIndicatorPreferences: dragIndicatorPreferences)
-            }
-            if !isEdgeToEdge {
-                // Move the presentation root content area above the bottom bar
-                let inset = max(0.dp, WindowInsets.systemBars.asPaddingValues().calculateBottomPadding() - WindowInsets.ime.asPaddingValues().calculateBottomPadding())
-                androidx.compose.foundation.layout.Spacer(modifier: Modifier.height(inset))
-            }
+            // ModalBottomSheetContent reads the sheet's offset while composing (material3 1.4.0 consumes a top inset of
+            // the offset), so it recomposes and re-invokes this lambda on every frame of the slide and of a drag.
+            // Everything the lambda drew lives in `SheetPresentationChrome`, whose arguments are the same on each of
+            // those passes (the weight modifier compares equal), so Compose skips it: no environment reads, no handle
+            // view, no modifier chain and no preference lookups per frame
+            SheetPresentationChrome(weightModifier: Modifier.weight(Float(1.0)), sheetState: sheetState, isPresented: isPresented, isFullScreen: isFullScreen, handleHeight: handleHeight, handlePadding: handlePadding, context: context, contentRenderables: contentRenderables, topInset: topInset, interactiveDismissDisabled: interactiveDismissDisabled, interactiveDismissDisabledCollector: interactiveDismissDisabledCollector)
         }
     }
 
     SheetDismissEffect(isPresented: isPresented, sheetState: sheetState, onDismiss: onDismiss)
+}
+
+/// What the Material3 sheet's content lambda draws: the detent's top spacer, the drag handle, the content box with
+/// the presentation root, and the bottom spacer outside edge-to-edge. Emitted straight into the sheet's column, so
+/// the layout is the one the lambda built inline; `weightModifier` is the column's `Modifier.weight(1)`, made in
+/// the lambda where the column scope is.
+// SKIP INSERT: @OptIn(ExperimentalMaterial3Api::class)
+@Composable func SheetPresentationChrome(weightModifier: Modifier, sheetState: SheetState, isPresented: Binding<Bool>, isFullScreen: Bool, handleHeight: Dp, handlePadding: Dp, context: ComposeContext, contentRenderables: kotlin.collections.List<Renderable>, topInset: MutableState<Dp>, interactiveDismissDisabled: Bool, interactiveDismissDisabledCollector: PreferenceCollector<Bool>) {
+    
+    SyncSystemBarsWithTheme()
+    
+    let verticalSizeClass = EnvironmentValues.shared.verticalSizeClass
+    let isEdgeToEdge = EnvironmentValues.shared._isEdgeToEdge == true
+    let sheetDepth = EnvironmentValues.shared._sheetDepth
+    var systemBarEdges: Edge.Set = isFullScreen ? .all : [.top, .bottom]
+
+    let detentPreferences = rememberSaveable(stateSaver: context.stateSaver as! Saver<Preference<PresentationDetentPreferences>, Any>) { mutableStateOf(Preference<PresentationDetentPreferences>(key: PresentationDetentPreferenceKey.self)) }
+    let reducedDetentPreferences = detentPreferences.value.reduced
+    let dragIndicatorPreferences = rememberSaveable(stateSaver: context.stateSaver as! Saver<Preference<PresentationDragIndicatorPreferences>, Any>) { mutableStateOf(Preference<PresentationDragIndicatorPreferences>(key: PresentationDragIndicatorPreferenceKey.self)) }
+    let reducedDragIndicatorVisibility = dragIndicatorPreferences.value.reduced.visibility
+
+    if !isFullScreen && verticalSizeClass != .compact {
+        systemBarEdges.remove(.top)
+        if !isEdgeToEdge {
+            systemBarEdges.remove(.bottom)
+        }
+
+        // TODO: add custom cases
+        // Add inset depending on the presentation detent
+        let inset: Dp
+        let screenHeight = LocalConfiguration.current.screenHeightDp.dp
+        let detent: PresentationDetent = reducedDetentPreferences.detent
+        switch detent {
+        case .medium:
+            inset = screenHeight / 2
+        case let .height(h):
+            // A height detent is h of content above the system navigation bar. In edge-to-edge mode the content
+            // box runs to the bottom of the window and the presentation root pads the navigation bar inside it,
+            // so raise the sheet by the bar's height, but never above the large position. The bar height ignores
+            // the keyboard, so the sheet keeps its height while the keyboard shows. Where screenHeightDp already
+            // excludes the system bars (before targetSdk 35 on Android 15), the sheet is already that much taller
+            let heightInset = screenHeight - h.dp
+            let isScreenHeightIncludingSystemBars = android.os.Build.VERSION.SDK_INT >= 35 && LocalContext.current.applicationInfo.targetSdkVersion >= 35
+            if isEdgeToEdge && isScreenHeightIncludingSystemBars {
+                let bottomBarHeight = WindowInsets.systemBars.asPaddingValues().calculateBottomPadding()
+                let largeInset = systemBarsTopDp() + (24 * sheetDepth).dp + 44.dp
+                inset = max(min(heightInset, largeInset), heightInset - bottomBarHeight)
+            } else {
+                inset = heightInset
+            }
+        case let .fraction(f):
+            inset = screenHeight * Float(1 - f)
+        default:
+            // We have to delay access to WindowInsets until inside the ModalBottomSheet composable to get accurate values.
+            // The top inset without the keyboard (`systemBarsTopDp`, Skip/KeyboardInsets.kt): the same value as
+            // `safeDrawing`'s top, but a read of `safeDrawing` here re-ran this lambda on every frame of the
+            // keyboard's slide
+            let topBarHeight = systemBarsTopDp()
+            // Add 44 for draggable area in case content is not draggable
+            inset = topBarHeight + (24 * sheetDepth).dp + 44.dp
+        }
+
+        topInset.value = inset
+        // Draw the drag handle and the presentation root content area below it
+        androidx.compose.foundation.layout.Spacer(modifier: Modifier.height(inset - handleHeight - handlePadding))
+        Row(modifier: Modifier.fillMaxWidth(), horizontalArrangement: Arrangement.Center) {
+            // Honor `presentationDragIndicator(.hidden)` by suppressing the capsule while
+            // preserving its vertical footprint so the content does not shift.
+            if reducedDragIndicatorVisibility == Visibility.hidden {
+                androidx.compose.foundation.layout.Spacer(modifier: Modifier.height(handleHeight))
+            } else {
+                Capsule().fill(Color.primary.opacity(0.4)).frame(width: 60.0, height: Double(handleHeight.value)).Compose(context: context)
+            }
+        }
+        androidx.compose.foundation.layout.Spacer(modifier: Modifier.height(handlePadding))
+    } else if !isEdgeToEdge {
+        systemBarEdges.remove(.top)
+        systemBarEdges.remove(.bottom)
+        let inset = systemBarsTopDp()
+        topInset.value = inset
+        // Push the presentation root content area below the top bar
+        androidx.compose.foundation.layout.Spacer(modifier: Modifier.height(inset))
+    } else {
+        topInset.value = 0.dp
+    }
+
+    let clipShape = RoundedCornerShape(topStart: isFullScreen ? 0.dp : overlayPresentationCornerRadius.dp, topEnd: isFullScreen ? 0.dp : overlayPresentationCornerRadius.dp)
+    let contentModifier = weightModifier.clip(clipShape)
+    Box(modifier: interactiveDismissDisabled ? contentModifier.nestedScroll(DisableScrollToDismissConnection()) : contentModifier) {
+        // ModalBottomSheetContent reads the sheet's offset while composing, so it recomposes and re-invokes
+        // this content lambda on every frame of the slide and of a drag. The presentation root lives in its
+        // own function whose arguments are the same on each of those passes, so Compose skips it
+        SheetPresentationRoot(sheetState: sheetState, isPresented: isPresented, isFullScreen: isFullScreen, sheetDepth: sheetDepth, systemBarEdgesRawValue: systemBarEdges.rawValue, context: context, contentRenderables: contentRenderables, interactiveDismissDisabledCollector: interactiveDismissDisabledCollector, detentPreferences: detentPreferences, dragIndicatorPreferences: dragIndicatorPreferences)
+    }
+    if !isEdgeToEdge {
+        // Move the presentation root content area above the bottom bar
+        let inset = max(0.dp, WindowInsets.systemBars.asPaddingValues().calculateBottomPadding() - WindowInsets.ime.asPaddingValues().calculateBottomPadding())
+        androidx.compose.foundation.layout.Spacer(modifier: Modifier.height(inset))
+    }
 }
 
 /// When the isPresented binding flips from true to false, hide the sheet if needed and invoke onDismiss.
