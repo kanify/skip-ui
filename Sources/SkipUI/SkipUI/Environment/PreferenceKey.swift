@@ -72,10 +72,22 @@ final class PreferenceValues {
         // Use a saveable value because the preferences themselves and their node IDs are saved
         let id = rememberSaveable(stateSaver: context.stateSaver as! Saver<Int?, Any>) { mutableStateOf<Int?>(nil) }
         let collector = rememberUpdatedState(PreferenceValues.shared.collector(key: key))
+        // The last value this call site wrote, and to which collector state. Not snapshot state: it is only read and
+        // written inside the side effect below
+        let lastContribution = remember { LastPreferenceContribution() }
         if let collector = collector.value {
             // A side effect is required to ensure that a state change during composition causes a recomposition
             SideEffect {
-                id.value = collector.contribute(value, id: id.value)
+                // Write only when the value (or the collector) changed. Every recomposition of a scrolling container
+                // re-contributed its toolbar, tab bar and scroll preferences; an equal write leaves the collector's
+                // state as it was, but it still rebuilt the preference and went through the collector's state
+                let unchanged = id.value != nil && lastContribution.state === collector.state && lastContribution.hasValue && lastContribution.value == value
+                if !unchanged {
+                    id.value = collector.contribute(value, id: id.value)
+                    lastContribution.state = collector.state
+                    lastContribution.value = value
+                    lastContribution.hasValue = true
+                }
             }
         }
         DisposableEffect(true) {
@@ -84,6 +96,13 @@ final class PreferenceValues {
             }
         }
     }
+}
+
+/// What one `contribute` call site last wrote, so an unchanged value is not written again.
+final class LastPreferenceContribution {
+    var state: Any? = nil
+    var value: Any? = nil
+    var hasValue = false
 }
 
 /// Used internally by our preferences system to collect preferences and recompose on change.

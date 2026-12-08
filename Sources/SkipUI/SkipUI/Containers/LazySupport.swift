@@ -4,6 +4,14 @@
 import Foundation
 #if SKIP
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.MutableState
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberUpdatedState
+import androidx.compose.runtime.snapshotFlow
+import kotlinx.coroutines.flow.collect
+import kotlinx.coroutines.flow.distinctUntilChanged
 #endif
 
 /// Adopted by `Renderables` that produce lazy items.
@@ -437,6 +445,31 @@ public final class LazyItemCollector {
         case sectionFooter(Int)
     }
     private var content: [Content] = []
+}
+
+/// Report the id of a lazy container's first visible item as the `ScrollPositionPreferenceKey` preference
+/// (`scrollPosition(id:)`), from a composition scope of its own.
+///
+/// The containers used to keep the reported position in a `MutableState` read in the same composable lambda that
+/// builds their `LazyColumn`/`LazyRow`/grid. Every change of the first visible index, which during a fling is every
+/// row that crosses the top, re-ran that lambda: the lazy layout got a new content lambda and recomposed every
+/// visible row, each one calling back into Swift. Read here, a change recomposes only this function and the
+/// preference it contributes; the rows recompose only when their own data changes.
+@Composable func LazyScrollPositionReporter(key: Any, firstVisibleIndex: @escaping () -> Int, itemCollector: MutableState<LazyItemCollector>, context: ComposeContext) {
+    let scrollPositionState = remember { mutableStateOf<ScrollPositionState?>(nil) }
+    let currentItemCollector = rememberUpdatedState(itemCollector.value)
+    let currentFirstVisibleIndex = rememberUpdatedState(firstVisibleIndex)
+    LaunchedEffect(key) {
+        snapshotFlow { currentFirstVisibleIndex.value() }
+        .distinctUntilChanged()
+        .collect { index in
+            let id = currentItemCollector.value.id(for: index)
+            scrollPositionState.value = ScrollPositionState(id: id)
+        }
+    }
+    if let scrollPosition = scrollPositionState.value {
+        PreferenceValues.shared.contribute(context: context, key: ScrollPositionPreferenceKey.self, value: scrollPosition)
+    }
 }
 
 #endif

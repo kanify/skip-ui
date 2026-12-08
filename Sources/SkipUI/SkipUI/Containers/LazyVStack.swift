@@ -99,20 +99,10 @@ public struct LazyVStack : View, Renderable {
                 }
                 PreferenceValues.shared.contribute(context: context, key: ScrollToIDPreferenceKey.self, value: scrollToID)
 
-                // Observe scroll position changes and contribute them via preferences
-                let scrollPositionState = remember { mutableStateOf<ScrollPositionState?>(nil) }
-                let currentItemCollector = rememberUpdatedState(itemCollector.value)
-                LaunchedEffect(listState) {
-                    snapshotFlow { listState.firstVisibleItemIndex }
-                    .distinctUntilChanged()
-                    .collect { index in
-                        let id = currentItemCollector.value.id(for: index)
-                        scrollPositionState.value = ScrollPositionState(id: id)
-                    }
-                }
-                if let scrollPosition = scrollPositionState.value {
-                    PreferenceValues.shared.contribute(context: context, key: ScrollPositionPreferenceKey.self, value: scrollPosition)
-                }
+                // Observe scroll position changes and contribute them via preferences, from a scope of their own: a
+                // read here would rebuild the lazy layout's content and recompose every visible row on each change of
+                // the first visible index (`LazyScrollPositionReporter`, LazySupport.swift)
+                LazyScrollPositionReporter(key: listState, firstVisibleIndex: { listState.firstVisibleItemIndex }, itemCollector: itemCollector, context: context)
 
                 EnvironmentValues.shared.setValues {
                     $0.set_scrollTargetBehavior(nil)
