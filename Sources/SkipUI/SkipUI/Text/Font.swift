@@ -314,6 +314,16 @@ public struct Font : Hashable {
         fatalError()
     }
 
+    #if SKIP
+    // SKIP @bridge
+    /// SHVR: `Font.monospacedDigit()` for skip-fuse-ui, the font's tabular figures
+    public func bridgedMonospacedDigit(_ isActive: Bool) -> Font {
+        return Font(fontImpl: {
+            fontImpl().copy(fontFeatureSettings: isActive ? "tnum" : nil)
+        })
+    }
+    #endif
+
     public func weight(_ weight: Font.Weight) -> Font {
         #if SKIP
         return Font(fontImpl: {
