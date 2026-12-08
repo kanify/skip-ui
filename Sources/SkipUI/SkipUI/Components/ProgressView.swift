@@ -13,6 +13,7 @@ import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.ProgressIndicatorDefaults
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 #endif
 
@@ -119,14 +120,28 @@ public struct ProgressView : View, Renderable {
     }
 
     @Composable private func RenderCircularProgress(context: ComposeContext) {
-        let color = EnvironmentValues.shared._tint?.colorImpl() ?? ProgressIndicatorDefaults.circularColor
-        // Reduce size to better match SwiftUI
-        let indicatorModifier = Modifier.size(20.dp)
+        // SHVR: iOS's grey spinner (#8E8E93) unless a tint is set, a 2dp stroke, and iOS's sizes per control size
+        let color = EnvironmentValues.shared._tint?.colorImpl() ?? androidx.compose.ui.graphics.Color(0xFF8E8E93.toLong())
+        let diameter: Dp
+        switch EnvironmentValues.shared._controlSize {
+        case .mini:
+            diameter = 12.dp
+        case .small:
+            diameter = 16.dp
+        case .large:
+            diameter = 28.dp
+        case .extraLarge:
+            diameter = 36.dp
+        default:
+            diameter = 20.dp
+        }
+        let indicatorModifier = Modifier.size(diameter)
+        let strokeWidth = 2.dp
         Box(modifier: context.modifier, contentAlignment: androidx.compose.ui.Alignment.Center) {
             if value == nil || total == nil {
-                CircularProgressIndicator(modifier: indicatorModifier, color: color)
+                CircularProgressIndicator(modifier: indicatorModifier, color: color, strokeWidth: strokeWidth)
             } else {
-                CircularProgressIndicator(progress: { Float(value! / total!) }, modifier: indicatorModifier, color: color)
+                CircularProgressIndicator(progress: { Float(value! / total!) }, modifier: indicatorModifier, color: color, strokeWidth: strokeWidth)
             }
         }
     }

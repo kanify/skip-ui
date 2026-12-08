@@ -435,6 +435,14 @@ extension View {
         return self
     }
 
+    #if SKIP
+    // SKIP @bridge
+    /// SHVR: `controlSize(_:)` for skip-fuse-ui. The bridged value is the `ControlSize` raw value
+    public func controlSize(bridgedControlSize: Int) -> any View {
+        return environment(\._controlSize, ControlSize(rawValue: bridgedControlSize), affectsEvaluate: false)
+    }
+    #endif
+
     @available(*, unavailable)
     public func coordinateSpace(_ name: NamedCoordinateSpace) -> some View {
         return self

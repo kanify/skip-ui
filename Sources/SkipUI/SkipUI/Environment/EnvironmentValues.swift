@@ -749,6 +749,12 @@ extension EnvironmentValues {
         set { setBuiltinValue(key: "_keyboardOptions", value: newValue, defaultValue: { nil }) }
     }
 
+    /// SHVR: the control size set with `controlSize(_:)`, read by ProgressView
+    var _controlSize: ControlSize? {
+        get { builtinValue(key: "_controlSize", defaultValue: { nil }) as! ControlSize? }
+        set { setBuiltinValue(key: "_controlSize", value: newValue, defaultValue: { nil }) }
+    }
+
     var _labelsHidden: Bool {
         get { builtinValue(key: "_labelsHidden", defaultValue: { false }) as! Bool }
         set { setBuiltinValue(key: "_labelsHidden", value: newValue, defaultValue: { false }) }
