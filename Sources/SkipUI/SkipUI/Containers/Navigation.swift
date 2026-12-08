@@ -1312,6 +1312,18 @@ let LocalNavigator: ProvidableCompositionLocal<Navigator?> = compositionLocalOf 
 /// 64dp. 52dp keeps a 48dp icon button's touch target. The layout's estimate of the bar's bottom uses the same value,
 /// so a page's first frame is placed where the measured bar will put it
 let shvrCollapsedTopBarHeight = 52.dp
+
+/// SHVR: top app bar options for everything composed in `content`, the Kotlin-side counterpart of
+/// `material3TopAppBar(_:)`, as `MaterialColorScheme` is for the colour scheme. A view's own
+/// `material3TopAppBar(_:)` below it still replaces these
+@Composable public func Material3TopAppBar(_ options: (@Composable (Material3TopAppBarOptions) -> Material3TopAppBarOptions)?, content: @Composable () -> Void) {
+    EnvironmentValues.shared.setValues {
+        $0.set_material3TopAppBar(options)
+        return ComposeResult.ok
+    } in: {
+        content()
+    }
+}
 #endif
 
 public struct NavigationSplitViewStyle: RawRepresentable, Equatable {
