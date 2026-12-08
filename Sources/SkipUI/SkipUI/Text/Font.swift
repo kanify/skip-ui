@@ -165,7 +165,9 @@ public struct Font : Hashable {
     public static func system(size: CGFloat, weight: Font.Weight? = nil, design: Font.Design? = nil) -> Font {
         #if SKIP
         return Font(fontImpl: {
-            androidx.compose.ui.text.TextStyle(fontSize: size.sp, fontWeight: fontWeight(for: weight), fontFamily: fontFamily(for: design))
+            // SHVR: the theme's family (the app's typography decides the system face) and Apple's size-specific
+            // tracking, as iOS applies it to the system font at every size
+            androidx.compose.ui.text.TextStyle(fontSize: size.sp, fontWeight: fontWeight(for: weight), fontFamily: fontFamily(for: design), letterSpacing: Self.appleTracking(forSize: Double(size)).sp)
         })
         #else
         fatalError()
@@ -319,6 +321,24 @@ public struct Font : Hashable {
     }
 
     #if SKIP
+    /// SHVR: Apple's tracking for the system font at `size` points, in points (Human Interface Guidelines, SF Pro
+    /// tracking table: SF Pro Text below 20pt, SF Pro Display from 20pt). Between listed sizes it interpolates; outside
+    /// them it holds the end values
+    static func appleTracking(forSize size: Double) -> Double {
+        let sizes: [Double] = [6.0, 7.0, 8.0, 9.0, 10.0, 11.0, 12.0, 13.0, 14.0, 15.0, 16.0, 17.0, 18.0, 19.0, 20.0, 21.0, 22.0, 23.0, 24.0, 25.0, 26.0, 27.0, 28.0, 29.0, 30.0, 31.0, 32.0, 33.0, 34.0, 35.0, 36.0, 37.0, 38.0, 39.0, 40.0, 44.0, 48.0, 50.0, 53.0, 56.0, 60.0, 64.0, 72.0, 80.0]
+        let tracking: [Double] = [0.24, 0.23, 0.21, 0.17, 0.12, 0.06, 0.0, -0.08, -0.15, -0.23, -0.31, -0.43, -0.44, -0.45, -0.45, -0.36, -0.26, -0.10, 0.07, 0.15, 0.22, 0.29, 0.38, 0.40, 0.40, 0.39, 0.41, 0.40, 0.40, 0.38, 0.37, 0.36, 0.37, 0.38, 0.37, 0.35, 0.35, 0.36, 0.38, 0.39, 0.40, 0.42, 0.48, 0.53]
+        if size <= sizes[0] {
+            return tracking[0]
+        }
+        for i in 1..<sizes.count {
+            if size <= sizes[i] {
+                let fraction = (size - sizes[i - 1]) / (sizes[i] - sizes[i - 1])
+                return tracking[i - 1] + (tracking[i] - tracking[i - 1]) * fraction
+            }
+        }
+        return tracking[tracking.count - 1]
+    }
+
     private static func fontWeight(for weight: Font.Weight?) -> FontWeight? {
         switch weight {
         case nil:
@@ -469,12 +489,15 @@ public struct Font : Hashable {
     }
 
     #if SKIP
-    private static func fontFamily(for design: Design?) -> FontFamily? {
+    /// SHVR: no design, or `.default`, is the system face, which is the theme's body family (Inter in the SHVR app),
+    /// not Compose's platform default. Returning nil here also wiped the theme family from `system(_:design:weight:)`
+    /// and `design(_:)`, whose `copy(fontFamily:)` sets the family it is given, nil included
+    @Composable private static func fontFamily(for design: Design?) -> FontFamily? {
         switch design {
         case nil:
-            return nil
+            return MaterialTheme.typography.bodyLarge.fontFamily
         case .default:
-            return FontFamily.Default
+            return MaterialTheme.typography.bodyLarge.fontFamily ?? FontFamily.Default
         case .serif:
             return FontFamily.Serif
         case .rounded:
