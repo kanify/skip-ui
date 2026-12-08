@@ -43,6 +43,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.MutableState
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -100,8 +101,14 @@ private let AlertDialogMaxWidth: Dp = 560.dp
     let interactiveDismissDisabledCollector = PreferenceCollector<Bool>(key: InteractiveDismissDisabledPreferenceKey.self, state: interactiveDismissDisabledPreference)
 
     let sheetState = rememberModalBottomSheetState(skipPartiallyExpanded: true)
-    let isPresentedValue = isPresented.get()
-    if isPresentedValue || sheetState.isVisible {
+    // Whether the sheet is up or still sliding away, as one derived Bool. This function evaluates the content and
+    // hosts the sheet, so a recomposition here renders the whole content again. Reading the binding and
+    // `isVisible` directly did that twice for nothing: on the frame the open slide settled (`isVisible` follows the
+    // settled value) and on the first frame of every close (the binding turns false while the sheet is still
+    // visible). The derived value changes only when the sheet starts to show and once it is fully hidden. The
+    // binding's own changes are followed by `SheetDismissEffect`
+    let isShown = remember(isPresented, sheetState) { derivedStateOf { isPresented.get() || sheetState.isVisible } }
+    if isShown.value {
         // Don't fully evaluate content until we set up the presented environment. For now we just want
         // to get at the modifiers to look for `BackDismissDisabled`
         let contentRenderables = ComposeBuilder.from(content).Evaluate(context: context, options: EvaluateOptions(isKeepNonModified: true).value)
@@ -119,7 +126,11 @@ private let AlertDialogMaxWidth: Dp = 560.dp
             let y = with(density) { topInset.value.toPx() } - handleHeightPx - handlePaddingPx
             addRect(Rect(offset = Offset(x: Float(0.0), y: y), size: Size(width: size.width, height: size.height - y)))
         }
-        let interactiveDismissDisabled = isFullScreen || interactiveDismissDisabledPreference.value.reduced
+        // A derived Bool, so a contribution that leaves the reduced value as it was (the common
+    // `interactiveDismissDisabled(isSaving)` with `false`, contributed after the content's first pass) does not
+    // recompose this function and render the whole content again
+    let interactiveDismissDisabledReduced = remember(interactiveDismissDisabledPreference) { derivedStateOf { interactiveDismissDisabledPreference.value.reduced } }
+    let interactiveDismissDisabled = isFullScreen || interactiveDismissDisabledReduced.value
         // Implementing backDismissDisabled as a preference doesn't work because preferences require an extra composition
         // and only the first composition of `ModalBottomSheetProperties` is taken into account. So we require the
         // modifier directly on the content view
@@ -230,7 +241,16 @@ private let AlertDialogMaxWidth: Dp = 560.dp
         }
     }
 
-    // When our isPresented binding flips from true to false, hide the sheet if needed and invoke onDismiss
+    SheetDismissEffect(isPresented: isPresented, sheetState: sheetState, onDismiss: onDismiss)
+}
+
+/// When the isPresented binding flips from true to false, hide the sheet if needed and invoke onDismiss.
+///
+/// Its own composition scope, so the binding's changes recompose only this, not `SheetPresentation` and the
+/// content it renders.
+// SKIP INSERT: @OptIn(ExperimentalMaterial3Api::class)
+@Composable func SheetDismissEffect(isPresented: Binding<Bool>, sheetState: SheetState, onDismiss: (() -> Void)?) {
+    let isPresentedValue = isPresented.get()
     let wasPresented = remember { mutableStateOf(isPresentedValue) }
     let onDismissState = rememberUpdatedState(onDismiss)
     if isPresentedValue {
