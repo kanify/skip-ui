@@ -6,6 +6,7 @@ import Foundation
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.interaction.MutableInteractionSource
+import androidx.compose.foundation.interaction.collectIsPressedAsState
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.fillMaxSize
@@ -20,7 +21,9 @@ import androidx.compose.material3.TextButton
 import androidx.compose.material3.LocalRippleConfiguration
 import androidx.compose.material3.RippleConfiguration
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.remember
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.unit.dp
 #elseif canImport(CoreGraphics)
 import struct CoreGraphics.CGFloat
@@ -224,8 +227,11 @@ public struct Button : View, Renderable {
         }
 
         var modifier = context.modifier
+        // SHVR: iOS's press feedback, the label fading while pressed, in place of Material's ripple
+        let interactionSource = remember { MutableInteractionSource() }
         if let action, isHitTestingEnabled {
-            modifier = modifier.clickable(onClick: action, enabled: isEnabled)
+            let isPressed = interactionSource.collectIsPressedAsState()
+            modifier = modifier.alpha(isPressed.value ? Float(0.3) : Float(1.0)).clickable(interactionSource: interactionSource, indication: nil, enabled: isEnabled, onClick: action)
         }
         let contentContext = context.content(modifier: modifier)
 
