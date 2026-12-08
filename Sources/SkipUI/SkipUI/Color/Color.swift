@@ -10,6 +10,7 @@ import androidx.compose.material.ContentAlpha
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.surfaceColorAtElevation
 import androidx.compose.runtime.Composable
+import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.unit.dp
 #endif
 
@@ -234,8 +235,12 @@ public struct Color: ShapeStyle, Renderable, Hashable {
         MaterialTheme.colorScheme.onBackground
     })
     // SKIP @bridge
+    // SHVR: iOS's `secondaryLabel`, rgba(60,60,67,0.6) in light and rgba(235,235,245,0.6) in dark, rather than the
+    // primary ink at Material's medium alpha, which drew a greyer, more neutral secondary text than iOS
     public static let _secondary = Color(colorImpl: {
-        MaterialTheme.colorScheme.onBackground.copy(alpha: ContentAlpha.medium)
+        MaterialTheme.colorScheme.background.luminance() > Float(0.5)
+            ? androidx.compose.ui.graphics.Color(0x993C3C43.toLong())
+            : androidx.compose.ui.graphics.Color(0x99EBEBF5.toLong())
     })
     // SKIP @bridge
     public static let _clear = Color(colorImpl: {
