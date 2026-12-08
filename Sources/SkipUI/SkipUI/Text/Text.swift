@@ -159,6 +159,10 @@ public struct Text: View, Renderable, Equatable {
         }
 
         var style = font.fontImpl()
+        if textEnvironment.isMonospacedDigit == true {
+            // SHVR: tabular figures, so digits in columns and counters keep one width
+            style = style.copy(fontFeatureSettings: "tnum")
+        }
         // Trim the line height padding to mirror SwiftUI.Text layout. For now we only do this here on the Text component
         // rather than in Font to de-risk this aberration from Compose default text style behavior
         style = style.copy(lineHeightStyle: LineHeightStyle(alignment: LineHeightStyle.Alignment.Center, trim: LineHeightStyle.Trim.Both))
@@ -473,11 +477,15 @@ struct _Text: View, Renderable, Equatable {
             options = options.copy(letterSpacing: tracking.sp)
         }
         if let lineSpacing = textEnvironment.lineSpacing {
-            // SwiftUI lineSpacing adds extra space between lines (in points)
-            // Compose lineHeight is total height - we approximate by converting lineSpacing to em
-            // and adding to a base of 1.0em (normal line height)
-            let lineHeightEm = 1.0 + (lineSpacing / 16.0)  // Approximate: 16pt = 1em
-            options = options.copy(lineHeight: lineHeightEm.em)
+            // SwiftUI lineSpacing adds extra space between lines (in points). SHVR: the line height is the font's
+            // natural line (1.2 times its size, as iOS's system font sets it) plus that space, in sp, rather than an
+            // em approximation that assumed a 16pt font
+            let fontSize = options.style.fontSize
+            if fontSize.isSp {
+                options = options.copy(lineHeight: (Double(fontSize.value) * 1.2 + lineSpacing).sp)
+            } else {
+                options = options.copy(lineHeight: (17.0 * 1.2 + lineSpacing).sp)
+            }
         }
         if let factor = textEnvironment.minimumScaleFactor {
             // Calculate minFontSize based on current style's fontSize
@@ -626,6 +634,8 @@ struct TextEnvironment: Equatable {
     var tracking: CGFloat?
     var lineSpacing: CGFloat?
     var minimumScaleFactor: CGFloat?
+    /// SHVR: `monospacedDigit()`, drawn with the font's tabular figures
+    var isMonospacedDigit: Bool?
 
     var textDecoration: TextDecoration? {
         if isUnderline == true, isStrikethrough == true {
@@ -905,6 +915,20 @@ extension View {
         return self
         #endif
     }
+
+    #if SKIP
+    // SKIP @bridge
+    /// SHVR: `truncationMode(_:)` for skip-fuse-ui. The bridged value is the `Text.TruncationMode` raw value
+    public func truncationMode(bridgedMode: Int) -> any View {
+        return environment(\.truncationMode, Text.TruncationMode(rawValue: bridgedMode) ?? Text.TruncationMode.tail, affectsEvaluate: false)
+    }
+
+    // SKIP @bridge
+    /// SHVR: `monospacedDigit()` for skip-fuse-ui, drawn with the font's tabular figures
+    public func monospacedDigit(bridgedIsActive: Bool) -> any View {
+        return textEnvironment(for: self) { $0.isMonospacedDigit = bridgedIsActive }
+    }
+    #endif
 
     public func underline(_ isActive: Bool = true, pattern: Text.LineStyle.Pattern = .solid, color: Color? = nil) -> some View {
         #if SKIP
