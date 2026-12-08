@@ -548,100 +548,70 @@ final class DisableScrollToDismissConnection : NestedScrollConnection {
     }.firstOrNull()
 
     let contentContext = context.content()
-    let buttonModifier = Modifier.padding(horizontal: 12.dp, vertical: 8.dp)
-    let buttonFont = Font.title3
     let tint = (EnvironmentValues.shared._tint ?? Color.accentColor).colorImpl()
-    let flowRowButtonModifier = Modifier.wrapContentWidth().wrapContentHeight()
 
-    // Use native Material3-style dialog for all cases. N buttons and text fields supported.
-    let cancelBtn = actionRenderables.firstOrNull { ($0.strip() as? Button)?.role == .cancel }
-    // Confirm: first destructive, else first non-cancel (primary). Others go to neutralButtons.
-    let confirmRenderable = optionRenderables.firstOrNull { ($0.strip() as? Button)?.role == .destructive }
-        ?? optionRenderables.firstOrNull { ($0.strip() as? Button)?.role != .cancel }
-    let neutralRenderables = optionRenderables.filter { r in
-        (r.strip() as? Button)?.role != .cancel && r !== confirmRenderable
-    }
-    var confirmAction: (() -> Void)?
-    if let r = confirmRenderable {
-        let stripped = r.strip()
-        if let button = stripped as? Button { confirmAction = button.action }
-        else if let link = stripped as? Link { link.ComposeAction(); confirmAction = link.content.action }
-        else if let nav = stripped as? NavigationLink { confirmAction = nav.navigationAction() }
-    }
-    var dismissAction: (() -> Void)?
-    if let c = cancelBtn {
-        let stripped = c.strip()
-        if let button = stripped as? Button { dismissAction = button.action }
-        else if let link = stripped as? Link { link.ComposeAction(); dismissAction = link.content.action }
-        else if let nav = stripped as? NavigationLink { dismissAction = nav.navigationAction() }
-    }
-    let neutralButtonsList: kotlin.collections.MutableList<@Composable () -> Void> = mutableListOf()
-    for r in neutralRenderables {
-        let renderable = r
-        var neutralAction: (() -> Void)?
-        let stripped = renderable.strip()
-        if let button = stripped as? Button { neutralAction = button.action }
-        else if let link = stripped as? Link { link.ComposeAction(); neutralAction = link.content.action }
-        else if let nav = stripped as? NavigationLink { neutralAction = nav.navigationAction() }
-        neutralButtonsList.add {
-            androidx.compose.material3.TextButton(onClick: { isPresented.set(false); neutralAction?() }) {
-                let s = renderable.strip()
-                let button = s as? Button ?? (s as? Link)?.content
-                let label = button?.label ?? (s as? NavigationLink)?.label
-                let bt = label?.Evaluate(context: contentContext, options: 0).mapNotNull { $0.strip() as? Text }.firstOrNull()
-                androidx.compose.material3.Text(color: tint, text: bt?.localizedTextString() ?? "", style: MaterialTheme.typography.labelLarge)
-            }
+    // SHVR: laid out as iOS draws an alert (`SkipIOSAlertDialog`, Skip/SkipIOSAlertDialog.kt): a centred title and
+    // message over full-width buttons separated by hairlines. Two buttons sit side by side with Cancel leading; one,
+    // or three and more, stack with Cancel last. Cancel is semibold, a destructive button red, the rest the tint
+    let cancelRenderable = actionRenderables.firstOrNull { ($0.strip() as? Button)?.role == .cancel }
+    let optionList = optionRenderables.filter { ($0.strip() as? Button)?.role != .cancel }
+    let ordered: kotlin.collections.MutableList<Renderable> = mutableListOf()
+    if let cancelRenderable, optionList.size == 1 {
+        ordered.add(cancelRenderable)
+        ordered.addAll(optionList)
+    } else {
+        ordered.addAll(optionList)
+        if let cancelRenderable {
+            ordered.add(cancelRenderable)
         }
     }
+    let alertActions: kotlin.collections.MutableList<SkipAlertAction> = mutableListOf()
+    for renderable in ordered {
+        let stripped = renderable.strip()
+        let button = stripped as? Button ?? (stripped as? Link)?.content
+        let label = button?.label ?? (stripped as? NavigationLink)?.label
+        let labelText = label?.Evaluate(context: contentContext, options: 0).mapNotNull { $0.strip() as? Text }.firstOrNull()
+        var action: (() -> Void)?
+        if let button = stripped as? Button {
+            action = button.action
+        } else if let link = stripped as? Link {
+            link.ComposeAction()
+            action = link.content.action
+        } else if let nav = stripped as? NavigationLink {
+            action = nav.navigationAction()
+        }
+        let role = (stripped as? Button)?.role
+        let color = role == .destructive ? MaterialTheme.colorScheme.error : tint
+        let onClickAction = action
+        alertActions.add(SkipAlertAction(label: labelText?.localizedTextString() ?? "", color: color, isBold: role == .cancel, onClick: { isPresented.set(false); onClickAction?() }))
+    }
+    if alertActions.isEmpty() {
+        alertActions.add(SkipAlertAction(label: stringResource(android.R.string.ok), color: tint, isBold: true, onClick: { isPresented.set(false) }))
+    }
+    let isDark = MaterialTheme.colorScheme.background.luminance() < 0.5
+    let separatorColor = isDark ? androidx.compose.ui.graphics.Color(0x99545458.toLong()) : androidx.compose.ui.graphics.Color(0x4A3C3C43.toLong())
+    let pressedColor = isDark ? androidx.compose.ui.graphics.Color(0x1FFFFFFF.toLong()) : androidx.compose.ui.graphics.Color(0x14000000.toLong())
+    let titleString: String? = title != nil ? title!.localizedTextString() : (titleResource != nil ? stringResource(titleResource!) : nil)
     // Its own window: positions in it must not get an enclosing sheet's translation
     WithoutPresentationTranslation {
-        SkipAlertDialog(
+        SkipIOSAlertDialog(
             onDismissRequest: { isPresented.set(false) },
-            neutralButtons: neutralButtonsList,
-            confirmButton: {
-                if let r = confirmRenderable {
-                    androidx.compose.material3.TextButton(onClick: { isPresented.set(false); confirmAction?() }) {
-                        let stripped = r.strip()
-                        let button = stripped as? Button ?? (stripped as? Link)?.content
-                        let label = button?.label ?? (stripped as? NavigationLink)?.label
-                        let bt = label?.Evaluate(context: contentContext, options: 0).mapNotNull { $0.strip() as? Text }.firstOrNull()
-                        let color = button?.role == .destructive ? MaterialTheme.colorScheme.error : tint
-                        androidx.compose.material3.Text(color: color, text: bt?.localizedTextString() ?? "", style: MaterialTheme.typography.labelLarge)
-                    }
-                } else {
-                    androidx.compose.material3.TextButton(onClick: { isPresented.set(false) }) {
-                        androidx.compose.material3.Text(color: tint, text: stringResource(android.R.string.ok), style: MaterialTheme.typography.labelLarge)
-                    }
-                }
-            },
-            dismissButton: cancelBtn != nil ? {
-                if let c = cancelBtn {
-                    androidx.compose.material3.TextButton(onClick: { isPresented.set(false); dismissAction?() }) {
-                        let stripped = c.strip()
-                        let button = stripped as? Button
-                        let label = button?.label
-                        let bt = label?.Evaluate(context: contentContext, options: 0).mapNotNull { $0.strip() as? Text }.firstOrNull()
-                        androidx.compose.material3.Text(color: tint, text: bt?.localizedTextString() ?? "", style: MaterialTheme.typography.labelLarge)
-                    }
-                }
-            } : nil,
-            title: title != nil ? {
-                androidx.compose.material3.Text(color: Color.primary.colorImpl(), text: title!.localizedTextString(), style: MaterialTheme.typography.headlineSmall)
-            } : (titleResource != nil ? {
-                androidx.compose.material3.Text(color: Color.primary.colorImpl(), text: stringResource(titleResource!), style: MaterialTheme.typography.headlineSmall)
-            } : nil),
-            text: messageText != nil ? {
-                androidx.compose.material3.Text(text: messageText!.localizedTextString(), style: MaterialTheme.typography.bodyMedium)
-            } : nil,
+            actions: alertActions,
+            containerColor: MaterialTheme.colorScheme.surfaceContainerHigh,
+            titleColor: Color.primary.colorImpl(),
+            messageColor: Color.primary.colorImpl(),
+            separatorColor: separatorColor,
+            pressedColor: pressedColor,
+            modifier: context.modifier,
+            title: titleString,
+            message: messageText?.localizedTextString(),
             textFields: textFields.size > 0 ? {
                 for textField in textFields {
                     let topPadding = textField == textFields.firstOrNull() ? 16.dp : 8.dp
                     let textFieldContext = contentContext.content(modifier: Modifier.padding(top: topPadding))
                     textField.Compose(context: textFieldContext)
                 }
-            } : nil,
-            modifier: Modifier.wrapContentHeight().then(context.modifier),
-            containerColor: MaterialTheme.colorScheme.surfaceContainerHigh
+            } : nil
         )
     }
 }
