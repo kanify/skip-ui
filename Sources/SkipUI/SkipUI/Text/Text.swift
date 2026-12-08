@@ -917,14 +917,14 @@ extension View {
     }
 
     #if SKIP
-    // SKIP @bridge
     /// SHVR: `truncationMode(_:)` for skip-fuse-ui. The bridged value is the `Text.TruncationMode` raw value
+    // SKIP @bridge
     public func truncationMode(bridgedMode: Int) -> any View {
         return environment(\.truncationMode, Text.TruncationMode(rawValue: bridgedMode) ?? Text.TruncationMode.tail, affectsEvaluate: false)
     }
 
-    // SKIP @bridge
     /// SHVR: `monospacedDigit()` for skip-fuse-ui, drawn with the font's tabular figures
+    // SKIP @bridge
     public func monospacedDigit(bridgedIsActive: Bool) -> any View {
         return textEnvironment(for: self) { $0.isMonospacedDigit = bridgedIsActive }
     }

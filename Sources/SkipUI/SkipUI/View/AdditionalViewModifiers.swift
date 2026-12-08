@@ -436,8 +436,8 @@ extension View {
     }
 
     #if SKIP
-    // SKIP @bridge
     /// SHVR: `controlSize(_:)` for skip-fuse-ui. The bridged value is the `ControlSize` raw value
+    // SKIP @bridge
     public func controlSize(bridgedControlSize: Int) -> any View {
         return environment(\._controlSize, ControlSize(rawValue: bridgedControlSize), affectsEvaluate: false)
     }

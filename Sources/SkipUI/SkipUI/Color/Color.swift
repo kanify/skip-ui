@@ -234,9 +234,9 @@ public struct Color: ShapeStyle, Renderable, Hashable {
     public static let _primary = Color(colorImpl: {
         MaterialTheme.colorScheme.onBackground
     })
-    // SKIP @bridge
     // SHVR: iOS's `secondaryLabel`, rgba(60,60,67,0.6) in light and rgba(235,235,245,0.6) in dark, rather than the
     // primary ink at Material's medium alpha, which drew a greyer, more neutral secondary text than iOS
+    // SKIP @bridge
     public static let _secondary = Color(colorImpl: {
         MaterialTheme.colorScheme.background.luminance() > Float(0.5)
             ? androidx.compose.ui.graphics.Color(0x993C3C43.toLong())
