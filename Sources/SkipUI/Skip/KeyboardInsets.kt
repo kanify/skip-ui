@@ -61,6 +61,14 @@ class KeyboardInsets internal constructor(private val ime: WindowInsets, private
     /// an equal Int writes nothing.
     internal val consumedBottomPx: MutableIntState = mutableIntStateOf(0)
 
+    /// The consumed insets object itself, read live in the measure block. Its values are snapshot state (the
+    /// keyboard's insets object is one of them), so a read there follows every frame of the keyboard's slide.
+    /// `consumedBottomPx` alone is a snapshot taken when the consumed SET changes, which does not happen when the
+    /// keyboard moves: inside every sheet it stayed 0 as the keyboard rose, so the content box was lifted a second
+    /// time on top of Material3's own padding and the sheet's content lost its height (1.59.4-shvr.32). Not snapshot
+    /// state: `consumedBottomPx` still invalidates the measure when the set changes, and equal writes stay silent.
+    internal var consumedInsets: WindowInsets = WindowInsets(0, 0, 0, 0)
+
     /// The keyboard's inset from the window's bottom, in px.
     fun imePx(density: Density): Int = ime.getBottom(density)
 
@@ -78,7 +86,9 @@ class KeyboardInsets internal constructor(private val ime: WindowInsets, private
     fun liftPx(density: Density): Int {
         val ime = imePx(density)
         val rest = restPx(density)
-        val already = consumedBottomPx.intValue
+        // Read the Int so a change of the consumed set remeasures; take the value live from the set itself.
+        consumedBottomPx.intValue
+        val already = consumedInsets.getBottom(density)
         return maxOf(rest, ime) - already - rest
     }
 }
@@ -119,7 +129,11 @@ fun keyboardRestBottomDp(): Dp = with(LocalDensity.current) { keyboardRestBottom
 /// bottom inset. Reads the insets its ancestors consumed, as `imePadding()` did: a raw read of the keyboard inside a
 /// Material3 sheet, which pads the keyboard itself, lifted the content a second time and squeezed it to nothing.
 fun Modifier.keyboardLift(keyboard: KeyboardInsets): Modifier =
-    this.onConsumedWindowInsetsChanged { keyboard.consumedBottomPx.intValue = it.getBottom(keyboard.density) } then KeyboardLiftElement(keyboard)
+    this.onConsumedWindowInsetsChanged {
+        // The object first, so the measure this write triggers reads the new set.
+        keyboard.consumedInsets = it
+        keyboard.consumedBottomPx.intValue = it.getBottom(keyboard.density)
+    } then KeyboardLiftElement(keyboard)
 
 /// Bottom padding of `bottom` less the keyboard's inset, in the layout phase. The navigation bar band
 /// a container pads when it extends into it: the keyboard covers the band as it rises.
