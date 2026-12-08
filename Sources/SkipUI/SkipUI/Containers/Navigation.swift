@@ -537,7 +537,9 @@ public struct NavigationStack : View, Renderable {
                             // Force a larger, bold title style in the uncollapsed state by replacing the headlineSmall style the bar uses
                             let typography = MaterialTheme.typography
                             let appBarTitleStyle = typography.headlineLarge.copy(fontWeight: FontWeight.Bold)
-                            let appBarTypography = typography.copy(headlineSmall: appBarTitleStyle)
+                            // SHVR: the collapsed title (the bar's titleLarge) is iOS's inline title, 17 semibold
+                            let collapsedTitleStyle = typography.titleLarge.copy(fontSize: 17.sp, lineHeight: 22.sp, fontWeight: FontWeight.SemiBold, letterSpacing: (-0.43).sp)
+                            let appBarTypography = typography.copy(titleLarge: collapsedTitleStyle, headlineSmall: appBarTitleStyle)
                             MaterialTheme(colorScheme: MaterialTheme.colorScheme, typography: appBarTypography, shapes: MaterialTheme.shapes) {
                                 if options.preferLargeStyle {
                                     LargeTopAppBar(title: options.title, modifier: options.modifier, navigationIcon: options.navigationIcon, actions: { topBarActions() }, collapsedHeight: shvrCollapsedTopBarHeight, windowInsets: topBarWindowInsets, colors: options.colors, scrollBehavior: options.scrollBehavior)
