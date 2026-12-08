@@ -5,6 +5,18 @@ import Foundation
 #if SKIP
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.background
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.text.BasicTextField
+import androidx.compose.material.icons.filled.Cancel
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.ui.graphics.SolidColor
+import androidx.compose.ui.graphics.luminance
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.text.KeyboardActions
@@ -13,7 +25,6 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.outlined.Clear
 import androidx.compose.material.icons.outlined.Search
 import androidx.compose.material3.Icon
-import androidx.compose.material3.OutlinedTextField
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.MutableState
 import androidx.compose.runtime.mutableStateOf
@@ -105,7 +116,8 @@ public enum SearchToolbarBehavior: Hashable {
 }
 
 #if SKIP
-let searchFieldHeight = 56.0
+// SHVR: iOS's 36pt search field (was Material's 56dp outlined field)
+let searchFieldHeight = 36.0
 
 /// Renders a search field.
 @Composable func SearchField(state: SearchableState, context: ComposeContext) {
@@ -113,8 +125,6 @@ let searchFieldHeight = 56.0
     let redaction = EnvironmentValues.shared.redactionReasons
     let styleInfo = Text.styleInfo(textEnvironment: textEnvironment, redaction: redaction, context: context)
     let animatable = styleInfo.style.asAnimatable(context: context)
-    let colors = TextField.colors(styleInfo: styleInfo, outline: Color.primary.opacity(0.5))
-    let disabledTextColor = TextField.textColor(styleInfo: styleInfo, enabled: false)
     let prompt = state.prompt ?? Text(verbatim: stringResource(android.R.string.search_go))
     let focusManager = LocalFocusManager.current
     let focusRequester = remember { FocusRequester() }
@@ -131,24 +141,43 @@ let searchFieldHeight = 56.0
     let keyboardActions = KeyboardActions(submitState)
     Row(horizontalArrangement: Arrangement.spacedBy(8.dp), verticalAlignment: androidx.compose.ui.Alignment.CenterVertically, modifier: context.modifier) {
         let isFocused = remember { mutableStateOf(false) }
-        OutlinedTextField(value: state.text.wrappedValue, onValueChange: {
+        // SHVR: iOS's search field, a 36dp borderless field on the tertiary grey fill with 10dp corners, a grey
+        // magnifier, the prompt in the secondary grey and a grey clear button, in place of Material's 56dp outlined field
+        let isDark = MaterialTheme.colorScheme.background.luminance() < Float(0.5)
+        let fieldFill = isDark ? androidx.compose.ui.graphics.Color(0x3D767680.toLong()) : androidx.compose.ui.graphics.Color(0x1F767680.toLong())
+        let iconColor = Color.secondary.colorImpl()
+        let textColor = styleInfo.color ?? Color.primary.colorImpl()
+        let cursorColor = (EnvironmentValues.shared._tint ?? Color.accentColor).colorImpl()
+        let fieldTextStyle = animatable.value.copy(color: textColor)
+        BasicTextField(value: state.text.wrappedValue, onValueChange: {
             state.text.wrappedValue = $0
         }, modifier: Modifier.weight(Float(1.0)).semantics { testTagsAsResourceId = true }.testTag("skip_ui_automation_search_field").focusRequester(focusRequester).onFocusChanged {
             if $0.isFocused {
                 state.isSearching.value = true
             }
-        }, placeholder: {
-            TextField.Placeholder(prompt: prompt, context: contentContext)
-        }, leadingIcon: {
-            Icon(imageVector: Icons.Outlined.Search, tint: disabledTextColor, contentDescription: nil)
-        }, trailingIcon: {
-            if state.text.wrappedValue.isEmpty == false {
-                Icon(imageVector: Icons.Outlined.Clear, tint: disabledTextColor, contentDescription: "Clear", modifier: Modifier.clickable {
-                    state.text.wrappedValue = ""
-                    focusRequester.requestFocus()
-                })
+        }, textStyle: fieldTextStyle, keyboardOptions: keyboardOptions, keyboardActions: keyboardActions, singleLine: true, cursorBrush: SolidColor(cursorColor), decorationBox: { innerTextField in
+            Row(modifier: Modifier.fillMaxWidth().height(36.dp).background(fieldFill, RoundedCornerShape(10.dp)).padding(start: 8.dp, end: 8.dp), horizontalArrangement: Arrangement.spacedBy(6.dp), verticalAlignment: androidx.compose.ui.Alignment.CenterVertically) {
+                Icon(imageVector: Icons.Outlined.Search, tint: iconColor, contentDescription: nil, modifier: Modifier.size(20.dp))
+                Box(modifier: Modifier.weight(Float(1.0)), contentAlignment: androidx.compose.ui.Alignment.CenterStart) {
+                    if state.text.wrappedValue.isEmpty {
+                        EnvironmentValues.shared.setValues {
+                            $0.set_material3Text { options in options.copy(maxLines: 1) }
+                            $0.set_foregroundStyle(Color.secondary)
+                            return ComposeResult.ok
+                        } in: {
+                            prompt.Compose(context: contentContext)
+                        }
+                    }
+                    innerTextField()
+                }
+                if state.text.wrappedValue.isEmpty == false {
+                    Icon(imageVector: Icons.Filled.Cancel, tint: iconColor, contentDescription: "Clear", modifier: Modifier.size(18.dp).clickable {
+                        state.text.wrappedValue = ""
+                        focusRequester.requestFocus()
+                    })
+                }
             }
-        }, textStyle: animatable.value, keyboardOptions: keyboardOptions, keyboardActions: keyboardActions, singleLine: true, colors: colors, shape: Capsule().asComposeShape(density: LocalDensity.current))
+        })
         AnimatedVisibility(visible: state.isSearching.value == true) {
             Button.RenderTextButton(label: Text(verbatim: stringResource(android.R.string.cancel)), context: contentContext) {
                 state.text.wrappedValue = ""
