@@ -84,21 +84,30 @@ public struct Font : Hashable {
         adjust(MaterialTheme.typography.bodySmall, by: Float(+0.0))
     })
 
+    // SHVR: -1 and -2 so that with a 13sp bodySmall (iOS's footnote) caption lands on iOS's 12pt and caption2 on 11pt
     public static let caption = Font(fontImpl: {
-        adjust(MaterialTheme.typography.bodySmall, by: Float(-0.75))
-    })
-
-    public static let caption2 = Font(fontImpl:  {
         adjust(MaterialTheme.typography.bodySmall, by: Float(-1.0))
     })
 
+    public static let caption2 = Font(fontImpl:  {
+        adjust(MaterialTheme.typography.bodySmall, by: Float(-2.0))
+    })
+
+    /// SHVR: every named style also takes Apple's tracking for the size it lands on, as iOS's text styles do
     private static func adjust(_ style: androidx.compose.ui.text.TextStyle, by amount: Float) -> androidx.compose.ui.text.TextStyle {
         guard amount != Float(0.0) else {
-            return style
+            return withAppleTracking(style)
         }
         let fontSize = (style.fontSize.value + amount).sp
         let lineHeight = style.lineHeight == TextUnit.Unspecified ? style.lineHeight : (style.lineHeight.value + amount).sp
-        return style.copy(fontSize: fontSize, lineHeight: lineHeight)
+        return withAppleTracking(style.copy(fontSize: fontSize, lineHeight: lineHeight))
+    }
+
+    private static func withAppleTracking(_ style: androidx.compose.ui.text.TextStyle) -> androidx.compose.ui.text.TextStyle {
+        guard style.fontSize.isSp else {
+            return style
+        }
+        return style.copy(letterSpacing: appleTracking(forSize: Double(style.fontSize.value)).sp)
     }
     #endif
 

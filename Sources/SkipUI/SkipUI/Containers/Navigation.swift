@@ -83,6 +83,7 @@ import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalSoftwareKeyboardController
 import androidx.compose.ui.platform.SoftwareKeyboardController
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.unit.sp
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.IntOffset
@@ -473,6 +474,9 @@ public struct NavigationStack : View, Renderable {
                                     Image(systemName: "chevron.down").accessibilityHidden(true).Compose(context: context)
                                 }
                                 titleMenu.Render(context: context)
+                            } else if isInlineTitleDisplayMode {
+                                // SHVR: iOS's inline title, 17 semibold, rather than the bar's 22sp titleLarge
+                                androidx.compose.material3.Text(title.localizedTextString(), maxLines: 1, overflow: TextOverflow.Ellipsis, fontSize: 17.sp, fontWeight: FontWeight.SemiBold, letterSpacing: (-0.43).sp)
                             } else {
                                 androidx.compose.material3.Text(title.localizedTextString(), maxLines: 1, overflow: TextOverflow.Ellipsis)
                             }
