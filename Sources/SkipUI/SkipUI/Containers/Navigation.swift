@@ -35,6 +35,8 @@ import androidx.compose.foundation.layout.safeDrawing
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.ArrowBack
 import androidx.compose.material.icons.filled.ArrowForward
+import androidx.compose.material.icons.filled.ArrowBackIosNew
+import androidx.compose.material.icons.filled.ArrowForwardIos
 import androidx.compose.material.icons.outlined.KeyboardArrowRight
 import androidx.compose.material.icons.outlined.KeyboardArrowLeft
 import androidx.compose.material3.BottomAppBar
@@ -350,7 +352,7 @@ public struct NavigationStack : View, Renderable {
         modifier = modifier.then(context.modifier)
 
         let shouldReserveInitialTopBarSpace = showTopBar || reservesInitialRootTopBar
-        let estimatedCollapsedTopBarHeight = 64.dp
+        let estimatedCollapsedTopBarHeight = shvrCollapsedTopBarHeight
         let estimatedExpandedTopBarHeight = 112.dp
         let estimatedTopBarHeight = isInlineTitleDisplayMode ? estimatedCollapsedTopBarHeight : estimatedExpandedTopBarHeight
         let safeAreaTopPx = arguments.safeArea?.safeBoundsPx.top ?? Float(0.0)
@@ -484,7 +486,7 @@ public struct NavigationStack : View, Renderable {
                                         let isRTL = EnvironmentValues.shared.layoutDirection == LayoutDirection.rightToLeft
                                         let backIcon: @Composable () -> Void = {
                                             Icon(
-                                                imageVector: (isRTL ? Icons.Filled.ArrowForward : Icons.Filled.ArrowBack),
+                                                imageVector: (isRTL ? Icons.Filled.ArrowForwardIos : Icons.Filled.ArrowBackIosNew), // SHVR: iOS's back chevron (was the Material arrow)
                                                 contentDescription: "Back",
                                                 tint: tint.colorImpl()
                                             )
@@ -523,9 +525,9 @@ public struct NavigationStack : View, Renderable {
                         let topBarWindowInsets = hasAbsoluteTopSystemBar ? TopAppBarDefaults.windowInsets : WindowInsets(0.dp, 0.dp, 0.dp, 0.dp)
                         if isInlineTitleDisplayMode {
                             if options.preferCenterAlignedStyle {
-                                CenterAlignedTopAppBar(title: options.title, modifier: options.modifier, navigationIcon: options.navigationIcon, actions: { topBarActions() }, colors: options.colors, scrollBehavior: options.scrollBehavior, windowInsets: topBarWindowInsets)
+                                CenterAlignedTopAppBar(title: options.title, modifier: options.modifier, navigationIcon: options.navigationIcon, actions: { topBarActions() }, expandedHeight: shvrCollapsedTopBarHeight, windowInsets: topBarWindowInsets, colors: options.colors, scrollBehavior: options.scrollBehavior)
                             } else {
-                                TopAppBar(title: options.title, modifier: options.modifier, navigationIcon: options.navigationIcon, actions: { topBarActions() }, colors: options.colors, scrollBehavior: options.scrollBehavior, windowInsets: topBarWindowInsets)
+                                TopAppBar(title: options.title, modifier: options.modifier, navigationIcon: options.navigationIcon, actions: { topBarActions() }, expandedHeight: shvrCollapsedTopBarHeight, windowInsets: topBarWindowInsets, colors: options.colors, scrollBehavior: options.scrollBehavior)
                             }
                         } else {
                             // Force a larger, bold title style in the uncollapsed state by replacing the headlineSmall style the bar uses
@@ -534,9 +536,9 @@ public struct NavigationStack : View, Renderable {
                             let appBarTypography = typography.copy(headlineSmall: appBarTitleStyle)
                             MaterialTheme(colorScheme: MaterialTheme.colorScheme, typography: appBarTypography, shapes: MaterialTheme.shapes) {
                                 if options.preferLargeStyle {
-                                    LargeTopAppBar(title: options.title, modifier: options.modifier, navigationIcon: options.navigationIcon, actions: { topBarActions() }, colors: options.colors, scrollBehavior: options.scrollBehavior, windowInsets: topBarWindowInsets)
+                                    LargeTopAppBar(title: options.title, modifier: options.modifier, navigationIcon: options.navigationIcon, actions: { topBarActions() }, collapsedHeight: shvrCollapsedTopBarHeight, windowInsets: topBarWindowInsets, colors: options.colors, scrollBehavior: options.scrollBehavior)
                                 } else {
-                                    MediumTopAppBar(title: options.title, modifier: options.modifier, navigationIcon: options.navigationIcon, actions: { topBarActions() }, colors: options.colors, scrollBehavior: options.scrollBehavior, windowInsets: topBarWindowInsets)
+                                    MediumTopAppBar(title: options.title, modifier: options.modifier, navigationIcon: options.navigationIcon, actions: { topBarActions() }, collapsedHeight: shvrCollapsedTopBarHeight, windowInsets: topBarWindowInsets, colors: options.colors, scrollBehavior: options.scrollBehavior)
                                 }
                             }
                         }
@@ -1299,6 +1301,11 @@ struct NavigationDestinationItemWrapper<D: Hashable>: View {
 }
 
 let LocalNavigator: ProvidableCompositionLocal<Navigator?> = compositionLocalOf { nil as Navigator? }
+
+/// SHVR: the inline (and collapsed) navigation bar height, below the status bar. iOS's bar is 44pt; Material's is
+/// 64dp. 52dp keeps a 48dp icon button's touch target. The layout's estimate of the bar's bottom uses the same value,
+/// so a page's first frame is placed where the measured bar will put it
+let shvrCollapsedTopBarHeight = 52.dp
 #endif
 
 public struct NavigationSplitViewStyle: RawRepresentable, Equatable {
