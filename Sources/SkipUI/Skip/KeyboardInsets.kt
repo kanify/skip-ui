@@ -9,9 +9,9 @@ import androidx.compose.foundation.layout.onConsumedWindowInsetsChanged
 import androidx.compose.foundation.layout.systemBars
 import androidx.compose.foundation.layout.union
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.MutableState
+import androidx.compose.runtime.MutableIntState
 import androidx.compose.runtime.Stable
-import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.modifier.ModifierLocalModifierNode
@@ -49,11 +49,17 @@ import androidx.compose.ui.unit.Dp
 /// Read the values only in layout, draw or callback code; a read while composing would subscribe the
 /// composition to every frame of the slide again.
 @Stable
-class KeyboardInsets internal constructor(private val ime: WindowInsets, private val rest: WindowInsets) {
-    /// The insets an ancestor already consumed where `keyboardLift` sits, as `onConsumedWindowInsetsChanged`
-    /// reports them. Material3's `ModalBottomSheet` pads its content by the keyboard itself (`imePadding()`) and
-    /// so consumes it: inside every sheet and cover the keyboard is already applied above the presentation root.
-    internal val consumed: MutableState<WindowInsets> = mutableStateOf(WindowInsets(0, 0, 0, 0))
+class KeyboardInsets internal constructor(private val ime: WindowInsets, private val rest: WindowInsets, internal val density: Density) {
+    /// The bottom of the insets an ancestor already consumed where `keyboardLift` sits, in px, as
+    /// `onConsumedWindowInsetsChanged` reports them. Material3's `ModalBottomSheet` pads its content by the keyboard
+    /// itself (`imePadding()`) and so consumes it: inside every sheet and cover the keyboard is already applied above
+    /// the presentation root.
+    ///
+    /// Only the bottom is kept. The same sheet also consumes a top inset equal to its slide offset (material3 1.4.0
+    /// `ModalBottomSheetContent`), so the consumed insets are a new value on every frame of a slide or drag. Holding
+    /// the whole insets object wrote this state, and remeasured the root's content box, on every one of those frames;
+    /// an equal Int writes nothing.
+    internal val consumedBottomPx: MutableIntState = mutableIntStateOf(0)
 
     /// The keyboard's inset from the window's bottom, in px.
     fun imePx(density: Density): Int = ime.getBottom(density)
@@ -65,14 +71,14 @@ class KeyboardInsets internal constructor(private val ime: WindowInsets, private
     fun reachPx(density: Density): Int = maxOf(0, imePx(density) - restPx(density))
 
     /// What the root still has to do about the keyboard, in px, beyond the resting inset its safe area pads: the
-    /// room needed from the window's bottom is `max(rest, ime)`; an ancestor may already have padded `consumed` of it
+    /// room needed from the window's bottom is `max(rest, ime)`; an ancestor may already have padded `consumedBottomPx` of it
     /// and the safe area pads `rest`. Positive: lift the content by that much. Negative (inside a Material3 sheet,
     /// which already padded the whole keyboard): the resting inset is under the keyboard, so give it back to the
     /// content. In the activity's window nothing is consumed and this is `reachPx`.
     fun liftPx(density: Density): Int {
         val ime = imePx(density)
         val rest = restPx(density)
-        val already = consumed.value.getBottom(density)
+        val already = consumedBottomPx.intValue
         return maxOf(rest, ime) - already - rest
     }
 }
@@ -84,7 +90,8 @@ fun rememberKeyboardInsets(): KeyboardInsets {
     val ime = WindowInsets.ime
     val systemBars = WindowInsets.systemBars
     val cutout = WindowInsets.displayCutout
-    return remember(ime, systemBars, cutout) { KeyboardInsets(ime, systemBars.union(cutout)) }
+    val density = LocalDensity.current
+    return remember(ime, systemBars, cutout, density) { KeyboardInsets(ime, systemBars.union(cutout), density) }
 }
 
 /// The window's top inset, without the keyboard. Equal to `WindowInsets.safeDrawing`'s top (the
@@ -112,7 +119,7 @@ fun keyboardRestBottomDp(): Dp = with(LocalDensity.current) { keyboardRestBottom
 /// bottom inset. Reads the insets its ancestors consumed, as `imePadding()` did: a raw read of the keyboard inside a
 /// Material3 sheet, which pads the keyboard itself, lifted the content a second time and squeezed it to nothing.
 fun Modifier.keyboardLift(keyboard: KeyboardInsets): Modifier =
-    this.onConsumedWindowInsetsChanged { keyboard.consumed.value = it } then KeyboardLiftElement(keyboard)
+    this.onConsumedWindowInsetsChanged { keyboard.consumedBottomPx.intValue = it.getBottom(keyboard.density) } then KeyboardLiftElement(keyboard)
 
 /// Bottom padding of `bottom` less the keyboard's inset, in the layout phase. The navigation bar band
 /// a container pads when it extends into it: the keyboard covers the band as it rises.
