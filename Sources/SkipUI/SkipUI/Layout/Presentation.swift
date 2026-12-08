@@ -187,12 +187,19 @@ private let AlertDialogMaxWidth: Dp = 560.dp
                 // Draw the drag handle and the presentation root content area below it
                 androidx.compose.foundation.layout.Spacer(modifier: Modifier.height(inset - handleHeight - handlePadding))
                 Row(modifier: Modifier.fillMaxWidth(), horizontalArrangement: Arrangement.Center) {
-                    // Honor `presentationDragIndicator(.hidden)` by suppressing the capsule while
-                    // preserving its vertical footprint so the content does not shift.
-                    if reducedDragIndicatorVisibility == Visibility.hidden {
+                    // Honor `presentationDragIndicator` by suppressing the capsule while preserving its vertical
+                    // footprint so the content does not shift. SHVR: iOS shows the grabber for `.automatic` only when
+                    // the sheet has more than one detent, and a sheet here has one, so only `.visible` draws it, as
+                    // iOS's 36x5 grabber in rgba(60,60,67,0.3) (rgba(235,235,245,0.3) in dark)
+                    if reducedDragIndicatorVisibility != Visibility.visible {
                         androidx.compose.foundation.layout.Spacer(modifier: Modifier.height(handleHeight))
                     } else {
-                        Capsule().fill(Color.primary.opacity(0.4)).frame(width: 60.0, height: Double(handleHeight.value)).Compose(context: context)
+                        let grabberColor = Color(colorImpl: {
+                            MaterialTheme.colorScheme.background.luminance() > Float(0.5)
+                                ? androidx.compose.ui.graphics.Color(0x4D3C3C43.toLong())
+                                : androidx.compose.ui.graphics.Color(0x4DEBEBF5.toLong())
+                        })
+                        Capsule().fill(grabberColor).frame(width: 36.0, height: 5.0).frame(height: Double(handleHeight.value)).Compose(context: context)
                     }
                 }
                 androidx.compose.foundation.layout.Spacer(modifier: Modifier.height(handlePadding))
