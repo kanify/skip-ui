@@ -43,6 +43,13 @@ public struct TextField : View, Renderable {
     let prompt: Text?
     let isSecure: Bool
     let axis: Axis
+    /// SHVR (§954): a value-and-format field (`TextField(value:format:)`, bridged from
+    /// skip-fuse-ui). Its binding answers each keystroke with the FORMATTED value ("15." reads
+    /// back "15", an unparsable "." reads back the last good value), and the reset below took
+    /// that answer as an external change, so the typed text was overwritten mid-entry: a
+    /// decimal point vanished and an emptied field snapped back. When set, the binding's answer
+    /// to our own keystroke keeps the typed text; any other change still resets it.
+    var keepsTypedText = false
 
     public init(text: Binding<String>, selection: Binding<TextSelection?>? = nil, prompt: Text? = nil, isSecure: Bool = false, axis: Axis = Axis.horizontal, @ViewBuilder label: () -> any View) {
         self.text = text
@@ -61,6 +68,18 @@ public struct TextField : View, Renderable {
         self.prompt = prompt
         self.isSecure = isSecure
         self.axis = Axis(rawValue: bridgedAxis) ?? Axis.horizontal
+    }
+
+    /// SHVR (§954): the value-and-format variant; see ``keepsTypedText``.
+    // SKIP @bridge
+    public init(getText: @escaping () -> String, setText: @escaping (String) -> Void, getSelection: @escaping () -> TextSelection?, setSelection: @escaping (TextSelection?) -> Void, prompt: Text?, isSecure: Bool, bridgedAxis: Int, bridgedLabel: any View, keepsTypedText: Bool) {
+        self.text = Binding(get: getText, set: setText)
+        self.selection = Binding(get: getSelection, set: setSelection)
+        self.label = ComposeBuilder.from { bridgedLabel }
+        self.prompt = prompt
+        self.isSecure = isSecure
+        self.axis = Axis(rawValue: bridgedAxis) ?? Axis.horizontal
+        self.keepsTypedText = keepsTypedText
     }
 
     public init(_ title: String, text: Binding<String>, selection: Binding<TextSelection?>? = nil, prompt: Text? = nil, axis: Axis = Axis.horizontal) {
@@ -92,12 +111,21 @@ public struct TextField : View, Renderable {
         let defaultTextFieldValue = TextFieldValue(text: currentText, selection: TextRange(currentText.count))
         let textFieldValue = remember { mutableStateOf(defaultTextFieldValue) }
         var currentTextFieldValue = textFieldValue.value
-        
+        // SHVR (§954): what our last keystroke sent, and what the binding answered.
+        let echoSent = remember { mutableStateOf("") }
+        let echoAnswer = remember { mutableStateOf("") }
+        let echoValid = remember { mutableStateOf(false) }
+
         // If the text has been updated externally, use the default value for the current text,
         // which also places the cursor at the end. This mimics SwiftUI behavior for external modifications,
         // such as when applying formatting to the user input.
         if currentTextFieldValue.text != currentText {
-            currentTextFieldValue = defaultTextFieldValue
+            // SHVR (§954): a value-and-format field's answer to our own keystroke is not an
+            // external change; keep what was typed.
+            let isOwnEcho = keepsTypedText && echoValid.value && echoSent.value == currentTextFieldValue.text && echoAnswer.value == currentText
+            if !isOwnEcho {
+                currentTextFieldValue = defaultTextFieldValue
+            }
         }
         
         // If the selection has been updated externally, update just the selection value.
@@ -138,6 +166,11 @@ public struct TextField : View, Renderable {
         let minLines = isVertical && EnvironmentValues.shared._lineLimitReservesSpace == true ? (lineLimit ?? 1) : 1
         var options = Material3TextFieldOptions(value: currentTextFieldValue, onValueChange: { value in
             text.wrappedValue = value.text
+            if keepsTypedText {
+                echoSent.value = value.text
+                echoAnswer.value = text.wrappedValue
+                echoValid.value = true
+            }
             selection?.wrappedValue = TextSelection(range: value.selection.start..<value.selection.end)
             textFieldValue.value = value
         }, placeholder: {
