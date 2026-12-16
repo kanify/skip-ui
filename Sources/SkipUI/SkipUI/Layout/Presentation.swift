@@ -245,6 +245,8 @@ private let AlertDialogMaxWidth: Dp = 560.dp
     }
 
     SheetDismissEffect(isPresented: isPresented, sheetState: sheetState, onDismiss: onDismiss)
+    // SKIP INSERT: val diagPresented = rememberUpdatedState(isPresented)
+    // SKIP INSERT: LaunchedEffect(sheetState) { snapshotFlow { "presented=${diagPresented.value.get()} shown=${isShown.value} current=${sheetState.currentValue} target=${sheetState.targetValue} visible=${sheetState.isVisible} full=${isFullScreen}" }.collect { android.util.Log.d("SkipUI.Sheet955", it) } }
 }
 
 /// When the isPresented binding flips from true to false, hide the sheet if needed and invoke onDismiss.
@@ -268,11 +270,13 @@ private let AlertDialogMaxWidth: Dp = 560.dp
             // SKIP INSERT: var attempts = 0
             // SKIP INSERT: while (sheetState.isVisible && attempts < 4) {
             // SKIP INSERT:     attempts += 1
+            // SKIP INSERT:     android.util.Log.d("SkipUI.Sheet955", "dismiss try $attempts current=${sheetState.currentValue} target=${sheetState.targetValue}")
             // SKIP INSERT:     if (sheetState.targetValue != SheetValue.Hidden) {
-            // SKIP INSERT:         try { sheetState.hide() } catch (e: kotlinx.coroutines.CancellationException) { ensureActive() }
+            // SKIP INSERT:         try { sheetState.hide(); android.util.Log.d("SkipUI.Sheet955", "hide returned current=${sheetState.currentValue}") } catch (e: kotlinx.coroutines.CancellationException) { android.util.Log.d("SkipUI.Sheet955", "hide cancelled: $e"); ensureActive() }
             // SKIP INSERT:     }
             // SKIP INSERT:     if (sheetState.isVisible) { snapshotFlow { sheetState.currentValue == sheetState.targetValue }.first { it } }
             // SKIP INSERT: }
+            // SKIP INSERT: android.util.Log.d("SkipUI.Sheet955", "dismiss done visible=${sheetState.isVisible} wasPresented=${wasPresented.value}")
             if wasPresented.value {
                 wasPresented.value = false
                 onDismissState.value?()
