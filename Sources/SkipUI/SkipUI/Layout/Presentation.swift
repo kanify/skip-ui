@@ -50,6 +50,7 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberUpdatedState
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.ensureActive
+import kotlinx.coroutines.withTimeoutOrNull
 import androidx.compose.runtime.saveable.Saver
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.Modifier
@@ -264,14 +265,20 @@ private let AlertDialogMaxWidth: Dp = 560.dp
             // Expanded and its target Hidden, nothing animating: parked a keyboard's height down, scrim up, content
             // gone, `onDismiss` never called. Seen on the A17 with logging: `hide returned current=Expanded`. So
             // while the sheet is still visible, hide again after a short pause (the keyboard's slide is ~250 ms),
-            // a few times at most, whatever the target says; then report the dismissal. A cancel of this effect
-            // itself (the sheet presented again) still ends it: `ensureActive` rethrows.
+            // whatever the target says, for up to 1.5 s; then report the dismissal. Bounded by time, not tries: a
+            // hide that a held drag interrupts throws at once, and a count would be spent in a moment. A cancel of
+            // this effect itself (the sheet presented again) still ends it: `ensureActive` rethrows, and the
+            // timeout's own cancel ends only the retries.
             // SKIP INSERT: var attempts = 0
-            // SKIP INSERT: while (sheetState.isVisible && attempts < 6) {
-            // SKIP INSERT:     if (attempts > 0) { android.util.Log.d("SkipUI.Sheet", "hide cut short (current=${sheetState.currentValue} target=${sheetState.targetValue}), hiding again"); delay(120L) }
-            // SKIP INSERT:     attempts += 1
-            // SKIP INSERT:     try { sheetState.hide() } catch (e: kotlinx.coroutines.CancellationException) { ensureActive() }
+            // SKIP INSERT: val settled = withTimeoutOrNull(1500L) {
+            // SKIP INSERT:     while (sheetState.isVisible) {
+            // SKIP INSERT:         if (attempts > 0) { android.util.Log.d("SkipUI.Sheet", "hide cut short (current=${sheetState.currentValue} target=${sheetState.targetValue}), hiding again"); delay(120L) }
+            // SKIP INSERT:         attempts += 1
+            // SKIP INSERT:         try { sheetState.hide() } catch (e: kotlinx.coroutines.CancellationException) { ensureActive() }
+            // SKIP INSERT:     }
+            // SKIP INSERT:     true
             // SKIP INSERT: }
+            // SKIP INSERT: if (settled == null) { android.util.Log.w("SkipUI.Sheet", "sheet still visible after 1.5 s of hiding (current=${sheetState.currentValue} target=${sheetState.targetValue})") }
             if wasPresented.value {
                 wasPresented.value = false
                 onDismissState.value?()
