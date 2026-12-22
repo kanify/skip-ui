@@ -483,6 +483,54 @@ final class SkipUITests: SkipUITestCase {
         #endif
     }
 
+    /// SHVR: a pushed page that turns its own `isPresented` off must close, alone or with a page above it.
+    func testDestinationClosesWhenItsBindingIsTurnedOffFromInside() throws {
+        #if !SKIP
+        throw XCTSkip("Navigation entry composition is a Compose behavior")
+        #else
+        try testUI(view: {
+            DismissedDestinationTestView()
+                .accessibilityIdentifier("test-view")
+        }, eval: { rule in
+            for open in ["open.first", "open.first", "open.both"] {
+                rule.waitForIdle()
+                rule.onNodeWithTag(open).performClick()
+                rule.waitForIdle()
+                rule.onNodeWithTag(open).assertDoesNotExist()
+                rule.onNodeWithTag(open == "open.both" ? "second.closeFirst" : "first.close").performClick()
+                rule.waitForIdle()
+                rule.onNodeWithTag(open).assertIsDisplayed()
+                rule.onNodeWithTag("first.close").assertDoesNotExist()
+                rule.onNodeWithTag("second.closeFirst").assertDoesNotExist()
+            }
+        })
+        #endif
+    }
+
+    struct DismissedDestinationTestView: View {
+        @State var showsFirst = false
+        @State var showsSecond = false
+
+        var body: some View {
+            NavigationStack {
+                VStack {
+                    Button("First") { showsFirst = true }
+                        .accessibilityIdentifier("open.first")
+                    Button("Both") { showsFirst = true; showsSecond = true }
+                        .accessibilityIdentifier("open.both")
+                }
+                .navigationDestination(isPresented: $showsFirst) {
+                    Button("Close") { showsFirst = false }
+                        .accessibilityIdentifier("first.close")
+                        .navigationDestination(isPresented: $showsSecond) {
+                            Button("Close first") { showsFirst = false }
+                                .accessibilityIdentifier("second.closeFirst")
+                        }
+                }
+            }
+        }
+    }
+
     struct TitlelessNavigationStackTestView: View {
         var body: some View {
             NavigationStack {

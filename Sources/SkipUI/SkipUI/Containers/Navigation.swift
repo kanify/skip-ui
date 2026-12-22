@@ -164,6 +164,7 @@ public struct NavigationStack : View, Renderable {
 
         // SKIP INSERT: val providedNavigator = LocalNavigator provides navigator.value
         CompositionLocalProvider(providedNavigator) {
+            navigator.value.PopDismissedDestinations()
             let safeArea = EnvironmentValues.shared._safeArea
             // The bar visibility this stack's root is expected to request (`navigationStackExpectedBarVisibility`). Read
             // once here and handed to the root entry alone; the environment value is cleared for everything inside the
@@ -974,6 +975,8 @@ private func mergeNavigationDestinationsWithLayoutHints(_ destinations: Navigati
         let stateSaver: ComposeStateSaver
         var titleDisplayMode: ToolbarTitleDisplayMode?
         var binding: Binding<Bool>?
+        /// SHVR: whether turning `binding` off pops this entry. See `PopDismissedDestinations`.
+        var popsWhenUnbound = false
 
         init(id: String, route: String, destination: ((Any) -> any View)? = nil, targetValue: Any? = nil, layoutHints: NavigationStackLayoutHints? = nil, stateSaver: ComposeStateSaver = ComposeStateSaver()) {
             self.id = id
@@ -1002,6 +1005,31 @@ private func mergeNavigationDestinationsWithLayoutHints(_ destinations: Navigati
         updateDestinationIndexes()
         syncState()
         navigateToPath()
+    }
+
+    /// SHVR: pop a `navigationDestination(isPresented:)` page whose binding has been turned off, with anything above it.
+    ///
+    /// The modifier's own check runs in the page that declared it, and `NavDisplay` composes only the top entry. A
+    /// pushed page that turned its own binding off (a picker's `onSelect`, a custom back button) was therefore never
+    /// popped: nothing composed was reading the binding. The stack is always composed, so it reads it here.
+    ///
+    /// A separate restartable composable, so a binding's change recomposes this and not the stack. One entry is popped
+    /// per pass: each pop changes the back stack, which runs this again until the dismissed page is gone.
+    @Composable func PopDismissedDestinations() {
+        var dismissedId: String? = nil
+        for key in navBackStack {
+            let entryId = stableEntryId(forKey: key)
+            if dismissedId == nil, let state = backStackState[entryId], state.popsWhenUnbound, state.binding?.wrappedValue == false {
+                dismissedId = entryId
+            }
+        }
+        if let dismissedId {
+            SideEffect {
+                if isViewPresented(id: dismissedId) {
+                    navigateBack()
+                }
+            }
+        }
     }
 
     /// Whether we're at the root of the navigation stack.
@@ -1035,12 +1063,17 @@ private func mergeNavigationDestinationsWithLayoutHints(_ destinations: Navigati
     /// - Parameter binding: Optional binding to toggle to `false` when the view is popped.
     /// - Returns: The navigation stack entry ID of the pushed view.
     /// - Parameter layoutHints: Optional values the pushed entry uses before its own preferences arrive.
-    func navigateToView(_ view: any View, binding: Binding<Bool>? = nil, layoutHints: NavigationStackLayoutHints? = nil) -> String? {
+    /// - Parameter popsWhenUnbound: Whether turning `binding` off pops the view (`PopDismissedDestinations`).
+    func navigateToView(_ view: any View, binding: Binding<Bool>? = nil, layoutHints: NavigationStackLayoutHints? = nil, popsWhenUnbound: Bool = false) -> String? {
         let targetValue = viewDestinationValue
         viewDestinationValue += 1
 
         let route = Self.route(for: viewDestinationIndex, valueString: String(describing: targetValue))
-        return navigate(route: route, destination: { _ in view }, layoutHints: layoutHints, targetValue: targetValue, binding: binding)
+        let entryId = navigate(route: route, destination: { _ in view }, layoutHints: layoutHints, targetValue: targetValue, binding: binding)
+        if popsWhenUnbound, let entryId {
+            backStackState[entryId]?.popsWhenUnbound = true
+        }
+        return entryId
     }
 
     /// Pop the back stack.
@@ -1409,7 +1442,7 @@ extension View {
             }
             if isPresented.wrappedValue {
                 if id.value == nil || !navigator.isViewPresented(id: id.value!) {
-                    id.value = navigator.navigateToView(destinationView, binding: isPresented, layoutHints: pushedLayoutHints)
+                    id.value = navigator.navigateToView(destinationView, binding: isPresented, layoutHints: pushedLayoutHints, popsWhenUnbound: true)
                 }
             } else {
                 if let idValue = id.value, navigator.isViewPresented(id: idValue, asTop: true) {
