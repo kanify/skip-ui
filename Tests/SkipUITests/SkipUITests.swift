@@ -488,8 +488,9 @@ final class SkipUITests: SkipUITestCase {
         #if !SKIP
         throw XCTSkip("Navigation entry composition is a Compose behavior")
         #else
+        let flags = DismissedDestinationFlags()
         try testUI(view: {
-            DismissedDestinationTestView()
+            DismissedDestinationTestView(flags: flags)
                 .accessibilityIdentifier("test-view")
         }, eval: { rule in
             for open in ["open.first", "open.first", "open.both"] {
@@ -507,23 +508,29 @@ final class SkipUITests: SkipUITestCase {
         #endif
     }
 
+    /// The two flags live in a model that only the pages read. As `@State` on the view around the stack, a change would
+    /// recompose that view and the stack with it, and the page would close even with nothing watching its binding.
+    @Observable final class DismissedDestinationFlags {
+        var showsFirst = false
+        var showsSecond = false
+    }
+
     struct DismissedDestinationTestView: View {
-        @State var showsFirst = false
-        @State var showsSecond = false
+        let flags: DismissedDestinationFlags
 
         var body: some View {
             NavigationStack {
                 VStack {
-                    Button("First") { showsFirst = true }
+                    Button("First") { flags.showsFirst = true }
                         .accessibilityIdentifier("open.first")
-                    Button("Both") { showsFirst = true; showsSecond = true }
+                    Button("Both") { flags.showsFirst = true; flags.showsSecond = true }
                         .accessibilityIdentifier("open.both")
                 }
-                .navigationDestination(isPresented: $showsFirst) {
-                    Button("Close") { showsFirst = false }
+                .navigationDestination(isPresented: Binding(get: { flags.showsFirst }, set: { flags.showsFirst = $0 })) {
+                    Button("Close") { flags.showsFirst = false }
                         .accessibilityIdentifier("first.close")
-                        .navigationDestination(isPresented: $showsSecond) {
-                            Button("Close first") { showsFirst = false }
+                        .navigationDestination(isPresented: Binding(get: { flags.showsSecond }, set: { flags.showsSecond = $0 })) {
+                            Button("Close first") { flags.showsFirst = false }
                                 .accessibilityIdentifier("second.closeFirst")
                         }
                 }
