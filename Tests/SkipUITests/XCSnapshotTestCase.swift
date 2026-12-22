@@ -151,6 +151,7 @@ import androidx.compose.ui.test.performGesture
 import androidx.compose.ui.test.__
 
 import androidx.compose.ui.graphics.asAndroidBitmap
+import androidx.compose.ui.graphics.nativePaint
 import androidx.test.ext.junit.runners.AndroidJUnit4
 
 import kotlin.test.assertFailsWith
@@ -233,7 +234,7 @@ class XCSnapshotTestCase: SkipUITestCase {
 
         let bitmapCanvas = android.graphics.Canvas(bitmap)
 
-        let paint = androidx.compose.ui.graphics.Paint().asFrameworkPaint()
+        let paint = androidx.compose.ui.graphics.Paint().nativePaint
         if let antiAlias = antiAlias {
             // doesn't seem to work
             paint.isAntiAlias = antiAlias
