@@ -1172,6 +1172,9 @@ private func mergeNavigationDestinationsWithLayoutHints(_ destinations: Navigati
         for (id, state) in backStackState {
             if !entryIDs.contains(id) {
                 state.binding?.wrappedValue = false
+                // SHVR: once only. The popped state stays until the delayed sync below, and turning its binding off again
+                // on a later pass closed a page the same binding had just reopened.
+                state.binding = nil
             }
         }
 
