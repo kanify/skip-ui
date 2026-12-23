@@ -1462,6 +1462,25 @@ extension View {
         return navigationDestination(isPresented: Binding(get: getIsPresented, set: setIsPresented), destination: { bridgedDestination })
     }
 
+    /// SHVR: the same push with the page passed as something to build, not already built.
+    ///
+    /// `bridgedDestination` is built once, by the page that declares the push. `NavDisplay` then composes only the top
+    /// entry, so nothing builds it again: a page that shows its declarer's state (a list still loading, a button that
+    /// waits for a signature) stayed as it was when it opened. Built here, inside the pushed entry's own composition,
+    /// it reads that state itself and follows it.
+    // SKIP @bridge
+    public func navigationDestination(getIsPresented: @escaping () -> Bool, setIsPresented: @escaping (Bool) -> Void, bridgedDestinationContent: @escaping () -> any View) -> any View {
+        #if SKIP
+        let content = ComposeBuilder { context in
+            bridgedDestinationContent().Compose(context: context)
+            return ComposeResult.ok
+        }
+        return navigationDestination(isPresented: Binding(get: getIsPresented, set: setIsPresented), destination: { content })
+        #else
+        return self
+        #endif
+    }
+
     public func navigationDestination<D>(item: Binding<D?>, @ViewBuilder destination: @escaping (D) -> any View) -> some View where D : Hashable {
         #if SKIP
         return ModifiedContent(content: self, modifier: SideEffectModifier { context in

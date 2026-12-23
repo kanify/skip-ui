@@ -508,6 +508,32 @@ final class SkipUITests: SkipUITestCase {
         #endif
     }
 
+    /// SHVR: a pushed page built from its declarer's state must follow that state while it is on top.
+    func testPushedPageFollowsItsDeclarersState() throws {
+        #if !SKIP
+        throw XCTSkip("Navigation entry composition is a Compose behavior")
+        #else
+        let flags = DismissedDestinationFlags()
+        try testUI(view: {
+            NavigationStack {
+                Button("Open") { flags.showsFirst = true }
+                    .accessibilityIdentifier("open")
+                    .navigationDestination(getIsPresented: { flags.showsFirst }, setIsPresented: { flags.showsFirst = $0 }, bridgedDestinationContent: {
+                        Button("Page") { flags.showsSecond = true }
+                            .accessibilityIdentifier(flags.showsSecond ? "page.ready" : "page.waiting")
+                    })
+            }
+        }, eval: { rule in
+            rule.onNodeWithTag("open").performClick()
+            rule.waitForIdle()
+            rule.onNodeWithTag("page.waiting").performClick()
+            rule.waitForIdle()
+            rule.onNodeWithTag("page.waiting").assertDoesNotExist()
+            rule.onNodeWithTag("page.ready").assertIsDisplayed()
+        })
+        #endif
+    }
+
     /// The two flags live in a model that only the pages read. As `@State` on the view around the stack, a change would
     /// recompose that view and the stack with it, and the page would close even with nothing watching its binding.
     @Observable final class DismissedDestinationFlags {
