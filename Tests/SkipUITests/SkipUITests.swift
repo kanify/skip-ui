@@ -508,6 +508,28 @@ final class SkipUITests: SkipUITestCase {
         #endif
     }
 
+    /// SHVR: a `Picker` whose `ForEach` has no items must draw, and must not ask the empty list for its first item.
+    func testPickerWithAnEmptyForEachDraws() throws {
+        #if !SKIP
+        throw XCTSkip("Range.first is only non-nil for an empty range in Kotlin")
+        #else
+        let items: [String] = []
+        try testUI(view: {
+            VStack {
+                Picker("Industry", selection: .constant("saved elsewhere")) {
+                    Text("None").tag("")
+                    ForEach(startIndex: { 0 }, endIndex: { items.count }, identifier: nil, bridgedContent: { Text(items[$0]) })
+                }
+                .pickerStyle(.menu)
+                Text("After").accessibilityIdentifier("after.picker")
+            }
+        }, eval: { rule in
+            rule.waitForIdle()
+            rule.onNodeWithTag("after.picker").assertIsDisplayed()
+        })
+        #endif
+    }
+
     /// SHVR: a pushed page built from its declarer's state must follow that state while it is on top.
     func testPushedPageFollowsItsDeclarersState() throws {
         #if !SKIP
