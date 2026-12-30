@@ -158,9 +158,11 @@ public final class Menu : View, Renderable {
     }
 
     /// - Parameter isEnabled: Whether selectable items can be chosen. Disabled items are shown dimmed.
+    /// - Parameter marksSelection: Whether these are a `Picker`'s options, so that a tagged button leaves room for a
+    ///     checkmark. `ForEach` tags every item with its id, so a tag alone does not make a menu button an option.
     /// - Parameter onSelectTag: When set, the items are a `Picker`'s options: an item that carries a tag but is not a
     ///     `Button` is a selectable option, marked when its tag equals `selection`, and choosing it passes its tag here.
-    @Composable static func RenderDropdownMenuItems(for renderables: kotlin.collections.List<Renderable>, selection: Hashable? = nil, isEnabled: Bool = true, onSelectTag: ((Any?) -> Void)? = nil, context: ComposeContext, replaceMenu: (Menu?) -> Void) {
+    @Composable static func RenderDropdownMenuItems(for renderables: kotlin.collections.List<Renderable>, selection: Hashable? = nil, marksSelection: Bool = false, isEnabled: Bool = true, onSelectTag: ((Any?) -> Void)? = nil, context: ComposeContext, replaceMenu: (Menu?) -> Void) {
         var index = 0
         var previousEndsWithDivider = false
         for renderable in renderables {
@@ -191,7 +193,7 @@ public final class Menu : View, Renderable {
                 }
             } else if let button = stripped as? Button {
                 let isSelected: Bool?
-                if let tagModifier = TagModifier.on(content: renderable, role: .tag) {
+                if marksSelection, let tagModifier = TagModifier.on(content: renderable, role: .tag) {
                     isSelected = tagModifier.value == selection
                 } else {
                     isSelected = nil
@@ -208,7 +210,7 @@ public final class Menu : View, Renderable {
                     DropdownMenuItem(text: { header.Compose(context: context) }, onClick: {}, modifier: itemModifier, enabled: false)
                 }
                 let sectionRenderables = section.content.Evaluate(context: context, options: 0)
-                RenderDropdownMenuItems(for: sectionRenderables, selection: selection, isEnabled: isEnabled, onSelectTag: onSelectTag, context: context, replaceMenu: replaceMenu)
+                RenderDropdownMenuItems(for: sectionRenderables, selection: selection, marksSelection: marksSelection, isEnabled: isEnabled, onSelectTag: onSelectTag, context: context, replaceMenu: replaceMenu)
                 Divider().Compose(context: context)
                 endsWithDivider = true
             } else if let menu = stripped as? Menu {

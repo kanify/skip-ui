@@ -249,7 +249,7 @@ public final class Picker<SelectionValue> : View, Renderable {
     /// closes the menu. Sections in the picker's content keep their header and divider.
     @Composable func RenderInlineMenuItems(context: ComposeContext, isEnabled: Bool, replaceMenu: (Menu?) -> Void) {
         let renderables = content.Evaluate(context: context, options: 0)
-        Menu.RenderDropdownMenuItems(for: renderables, selection: selection.wrappedValue, isEnabled: isEnabled, onSelectTag: { tagValue in
+        Menu.RenderDropdownMenuItems(for: renderables, selection: selection.wrappedValue, marksSelection: true, isEnabled: isEnabled, onSelectTag: { tagValue in
             selection.wrappedValue = tagValue as! SelectionValue
             noteSelectionChanged()
         }, context: context, replaceMenu: replaceMenu)
@@ -271,7 +271,7 @@ public final class Picker<SelectionValue> : View, Renderable {
         WithoutPresentationTranslation {
             DropdownMenu(expanded: isMenuExpanded?.value == true, onDismissRequest: { isMenuExpanded?.value = false }) {
                 let coroutineScope = rememberCoroutineScope()
-                Menu.RenderDropdownMenuItems(for: menuItems, selection: selection.wrappedValue, context: context, replaceMenu: { _ in
+                Menu.RenderDropdownMenuItems(for: menuItems, selection: selection.wrappedValue, marksSelection: true, context: context, replaceMenu: { _ in
                     coroutineScope.launch {
                         delay(200) // Allow menu item selection animation to be visible
                         isMenuExpanded?.value = false
